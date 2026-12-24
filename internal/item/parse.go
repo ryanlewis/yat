@@ -76,16 +76,18 @@ func ParseWithOptions(data []byte, path string, opts ParseOptions) (*Item, error
 		return nil, unclosedError(data, path)
 	}
 
-	if hasDirective(fm, "ignore") {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(fm, &doc); err != nil {
+		return nil, fmt.Errorf("parsing frontmatter in %s: %w", path, err)
+	}
+
+	if hasDirective(&doc, "ignore") {
 		return nil, nil
 	}
 
-	fm, statusKey, err := remapAliases(fm, opts.Aliases, path)
-	if err != nil {
-		return nil, err
-	}
+	statusKey := remapAliases(&doc, opts.Aliases)
 
-	item, err := decodeItem(fm, path)
+	item, err := decodeItem(&doc, path)
 	if err != nil {
 		return nil, err
 	}
@@ -116,10 +118,10 @@ func ParseWithOptions(data []byte, path string, opts ParseOptions) (*Item, error
 
 // decodeItem decodes frontmatter into an Item, leaving the yat directive out of
 // its extra fields.
-func decodeItem(fm []byte, path string) (*Item, error) {
+func decodeItem(doc *yaml.Node, path string) (*Item, error) {
 	var item Item
-	if err := yaml.Unmarshal(fm, &item); err != nil {
-		if isNonMapping(fm) {
+	if err := doc.Decode(&item); err != nil {
+		if !isMapping(doc) {
 			return nil, fmt.Errorf("%w: %s", ErrNotMapping, path)
 		}
 
@@ -454,40 +456,20 @@ func indentWidth(line []byte) int {
 	return w
 }
 
-// remapAliases rewrites aliased frontmatter keys to their canonical names, and
-// returns the key the file stores the status under ("" when it has none).
+// remapAliases renames the aliased keys of the frontmatter in doc to their
+// canonical names, and returns the key the file stores the status under ("" when
+// it has none).
 //
 // A key that is an alias always means the field it is an alias for, never a
 // field of its own name (status: state with priority: status reads a status key
 // as the priority). Every rename is decided from the file's own keys, so the
 // result does not depend on map order.
-func remapAliases(fm []byte, aliases map[string]string, path string) (remapped []byte, from string, err error) {
-	// Rename keys in the node tree rather than round-tripping through a map, so
-	// values keep their source text (007, 1.10) and key order and anchors survive.
-	var doc yaml.Node
-	if err = yaml.Unmarshal(fm, &doc); err != nil {
-		if len(aliases) == 0 {
-			return fm, "", nil // decoding the item reports it
-		}
-
-		return nil, "", fmt.Errorf("parsing frontmatter in %s: %w", path, err)
+func remapAliases(doc *yaml.Node, aliases map[string]string) (from string) {
+	if !isMapping(doc) {
+		return ""
 	}
 
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return fm, "", nil
-	}
-
-	from = renameAliasKeys(doc.Content[0], aliases)
-	if len(aliases) == 0 {
-		return fm, from, nil
-	}
-
-	remapped, err = yaml.Marshal(&doc)
-	if err != nil {
-		return nil, "", fmt.Errorf("re-marshaling frontmatter in %s: %w", path, err)
-	}
-
-	return remapped, from, nil
+	return renameAliasKeys(doc.Content[0], aliases)
 }
 
 // renameAliasKeys renames the alias keys in mapping, as remapAliases describes,
@@ -562,7 +544,7 @@ func aliasTargets(aliases map[string]string) map[string]bool {
 func renameKey(key *yaml.Node, name string) *yaml.Node {
 	if key.Kind == yaml.AliasNode {
 		// Renaming an alias would point it at another anchor.
-		key = &yaml.Node{Kind: yaml.ScalarNode}
+		key = &yaml.Node{Kind: yaml.ScalarNode, Line: key.Line, Column: key.Column}
 	}
 
 	// The new name is a string, whatever the old key was (~, 5, true).
@@ -624,15 +606,9 @@ func validateStatus(item *Item, opts ParseOptions, path string) error {
 	return nil
 }
 
-// isNonMapping reports whether fm is valid YAML whose top-level node is not a
-// mapping. Invalid YAML reports false, so syntax errors stay errors.
-func isNonMapping(fm []byte) bool {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(fm, &doc); err != nil || len(doc.Content) == 0 {
-		return false
-	}
-
-	return doc.Content[0].Kind != yaml.MappingNode
+// isMapping reports whether the top-level node of doc is a mapping.
+func isMapping(doc *yaml.Node) bool {
+	return len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode
 }
 
 func looksLikeItem(item *Item) bool {
@@ -641,12 +617,12 @@ func looksLikeItem(item *Item) bool {
 
 // hasDirective checks whether the frontmatter contains a specific yat directive.
 // The yat field is a comma-delimited list of directives (e.g. "yat: ignore" or "yat: ignore, notrack").
-func hasDirective(fm []byte, directive string) bool {
+func hasDirective(doc *yaml.Node, directive string) bool {
 	var meta struct {
 		Yat string `yaml:"yat"`
 	}
 
-	if err := yaml.Unmarshal(fm, &meta); err != nil || meta.Yat == "" {
+	if err := doc.Decode(&meta); err != nil || meta.Yat == "" {
 		return false
 	}
 
