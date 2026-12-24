@@ -120,7 +120,7 @@ func ParseWithOptions(data []byte, path string, opts ParseOptions) (*Item, error
 // its extra fields.
 func decodeItem(doc *yaml.Node, path string) (*Item, error) {
 	var item Item
-	if err := doc.Decode(&item); err != nil {
+	if err := decodeNode(doc, &item); err != nil {
 		if !isMapping(doc) {
 			return nil, fmt.Errorf("%w: %s", ErrNotMapping, path)
 		}
@@ -134,6 +134,18 @@ func decodeItem(doc *yaml.Node, path string) (*Item, error) {
 	}
 
 	return &item, nil
+}
+
+// decodeNode decodes doc into v, and returns a panic from yaml.v3 as an error: it
+// panics on a list or mapping used as a key next to a merge key (<<).
+func decodeNode(doc *yaml.Node, v any) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("yaml: %v (is a list or mapping used as a key?)", r)
+		}
+	}()
+
+	return doc.Decode(v)
 }
 
 // dedupe returns ids with repeats removed, keeping the first occurrence of each.
@@ -622,7 +634,7 @@ func hasDirective(doc *yaml.Node, directive string) bool {
 		Yat string `yaml:"yat"`
 	}
 
-	if err := doc.Decode(&meta); err != nil || meta.Yat == "" {
+	if err := decodeNode(doc, &meta); err != nil || meta.Yat == "" {
 		return false
 	}
 
