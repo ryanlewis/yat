@@ -72,3 +72,82 @@ func TestBuild_DuplicateIDLastWins(t *testing.T) {
 		t.Errorf("DependentsOf(Y) = %v, want [A]", got)
 	}
 }
+
+// setMixedStatuses gives the TK items done, in-progress and todo in turn and
+// returns, in sorted order, the IDs left todo and the IDs left not done.
+func setMixedStatuses(items []*item.Item) (todo, open []string) {
+	statuses := []item.Status{item.StatusDone, item.StatusInProgress, item.StatusTodo}
+
+	for n, i := range items[1:] {
+		i.Status = statuses[n%len(statuses)]
+
+		if i.Status == item.StatusTodo {
+			todo = append(todo, i.ID)
+		}
+
+		if i.Status != item.StatusDone {
+			open = append(open, i.ID)
+		}
+	}
+
+	slices.Sort(todo)
+	slices.Sort(open)
+
+	return todo, open
+}
+
+func TestReady_MixedStatuses(t *testing.T) {
+	items := descendingItems()
+	items[0].Status = item.StatusDone
+	todo, open := setMixedStatuses(items)
+	isActive := func(s item.Status) bool { return s == item.StatusInProgress }
+
+	for range orderBuilds {
+		g, err := Build(items, WithIsActive(isActive))
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+
+		if got := idsOf(g.Ready()); !slices.Equal(got, todo) {
+			t.Fatalf("Ready() = %v, want %v", got, todo)
+		}
+
+		if got := idsOf(g.ReadyAll()); !slices.Equal(got, open) {
+			t.Fatalf("ReadyAll() = %v, want %v", got, open)
+		}
+	}
+}
+
+func TestBlocked_MixedStatuses(t *testing.T) {
+	items := descendingItems("root", "alt")
+	_, open := setMixedStatuses(items)
+	items = append(items, &item.Item{ID: "alt"})
+
+	for range orderBuilds {
+		g := mustBuild(t, items)
+
+		if got := idsOf(g.Blocked()); !slices.Equal(got, open) {
+			t.Fatalf("Blocked() = %v, want %v", got, open)
+		}
+
+		// Every open item still waits on alt.
+		if got := idsOf(g.StillBlocked("root")); !slices.Equal(got, open) {
+			t.Fatalf("StillBlocked(root) = %v, want %v", got, open)
+		}
+	}
+}
+
+func TestTopologicalLayers_SortsEachLayer(t *testing.T) {
+	items := descendingItems("root")
+
+	want := make([]string, 0, orderItems)
+	for _, i := range items[1:] {
+		want = append(want, i.ID)
+	}
+
+	slices.Sort(want)
+
+	if _, got := mustBuild(t, items).DeepestLayer(); !slices.Equal(got, want) {
+		t.Errorf("DeepestLayer() = %v, want %v", got, want)
+	}
+}

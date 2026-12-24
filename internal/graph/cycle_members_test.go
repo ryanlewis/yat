@@ -43,17 +43,54 @@ func TestBuild_CycleErrorNamesOnlyCycleMembers(t *testing.T) {
 			},
 			want: "dependency cycle detected involving: a, b, c, d",
 		},
+		{
+			name: "two separate cycles",
+			items: []*item.Item{
+				{ID: "a", Dependencies: []string{"b"}},
+				{ID: "b", Dependencies: []string{"a"}},
+				{ID: "c", Dependencies: []string{"d"}},
+				{ID: "d", Dependencies: []string{"c"}},
+				{ID: "e"},
+			},
+			want: "dependency cycle detected involving: a, b, c, d",
+		},
+		{
+			name: "five-node cycle",
+			items: []*item.Item{
+				{ID: "a", Dependencies: []string{"e"}},
+				{ID: "b", Dependencies: []string{"a"}},
+				{ID: "c", Dependencies: []string{"b"}},
+				{ID: "d", Dependencies: []string{"c"}},
+				{ID: "e", Dependencies: []string{"d"}},
+			},
+			want: "dependency cycle detected involving: a, b, c, d, e",
+		},
+		{
+			name: "members list an item off the cycle first",
+			items: []*item.Item{
+				{ID: "root"},
+				{ID: "a", Dependencies: []string{"root", "b"}},
+				{ID: "b", Dependencies: []string{"root", "a"}},
+			},
+			want: "dependency cycle detected involving: a, b",
+		},
+		{
+			name: "done items",
+			items: []*item.Item{
+				{ID: "a", Status: item.StatusDone, Dependencies: []string{"b"}},
+				{ID: "b", Status: item.StatusDone, Dependencies: []string{"a"}},
+			},
+			want: "dependency cycle detected involving: a, b",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Build(tt.items)
-			if err == nil {
-				t.Fatal("expected a cycle error")
-			}
-
-			if err.Error() != tt.want {
-				t.Errorf("error = %q, want %q", err, tt.want)
+			// The search starts from a random item, so build more than once.
+			for range orderBuilds {
+				if _, err := Build(tt.items); err == nil || err.Error() != tt.want {
+					t.Fatalf("Build error = %v, want %s", err, tt.want)
+				}
 			}
 		})
 	}

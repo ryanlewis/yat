@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/ryanlewis/yat/internal/item"
@@ -26,6 +28,15 @@ func mustBuild(t *testing.T, items []*item.Item) *Graph {
 	}
 
 	return g
+}
+
+func idsOf(items []*item.Item) []string {
+	ids := make([]string, len(items))
+	for n, i := range items {
+		ids[n] = i.ID
+	}
+
+	return ids
 }
 
 func TestReady_AllTodo(t *testing.T) {
@@ -188,20 +199,8 @@ func TestBuild_UnknownDependency(t *testing.T) {
 	}
 
 	_, err := Build(items)
-	if err == nil {
-		t.Fatal("expected error for unknown dependency, got nil")
-	}
-}
-
-func TestBuild_CyclicDependency(t *testing.T) {
-	items := []*item.Item{
-		{ID: "TK-001", Dependencies: []string{"TK-002"}},
-		{ID: "TK-002", Dependencies: []string{"TK-001"}},
-	}
-
-	_, err := Build(items)
-	if err == nil {
-		t.Fatal("expected error for cyclic dependency, got nil")
+	if !errors.Is(err, ErrUnknownDependency) {
+		t.Fatalf("Build error = %v, want ErrUnknownDependency", err)
 	}
 }
 
@@ -283,6 +282,23 @@ func TestReadyAll_IncludesActive(t *testing.T) {
 			ids[i] = r.ID
 		}
 		t.Fatalf("ReadyAll() = %v, want [B, C]", ids)
+	}
+}
+
+func TestWithIsActive_NilIgnored(t *testing.T) {
+	isActive := func(s item.Status) bool { return s == item.StatusInProgress }
+	items := []*item.Item{
+		{ID: "A", Status: item.StatusInProgress},
+		{ID: "B", Status: item.StatusTodo},
+	}
+
+	g, err := Build(items, WithIsActive(isActive), WithIsActive(nil))
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	if got := idsOf(g.Ready()); !slices.Equal(got, []string{"B"}) {
+		t.Errorf("Ready() = %v, want [B]", got)
 	}
 }
 
@@ -418,6 +434,26 @@ func TestActivePhase_ExplicitOrderUnlistedPhaseIgnored(t *testing.T) {
 	}
 }
 
+// With a single configured phase that no item has, there is no active phase, so
+// items with and without a phase rank the same and the ID decides.
+func TestReady_NoActivePhaseIgnoresPhase(t *testing.T) {
+	g, err := Build([]*item.Item{
+		{ID: "B", Status: item.StatusTodo},
+		{ID: "A", Phase: "mystery", Status: item.StatusTodo},
+	}, WithPhaseOrder([]string{"1"}))
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	if got := g.ActivePhase(); got != "" {
+		t.Errorf("ActivePhase() = %q, want empty", got)
+	}
+
+	if got := idsOf(g.Ready()); !slices.Equal(got, []string{"A", "B"}) {
+		t.Errorf("Ready() = %v, want [A B]", got)
+	}
+}
+
 func TestReady_ExplicitPhaseOrder(t *testing.T) {
 	// Without config, lexicographic would pick "1" over "Pre-1".
 	// With config, "Pre-1" is the active phase.
@@ -440,27 +476,16 @@ func TestReady_ExplicitPhaseOrder(t *testing.T) {
 // --- Phase-based sorting ---
 
 func TestReady_PhaseSorting(t *testing.T) {
-	// A is in the active phase, B is in a later phase, C has no phase.
-	// All same priority, no deps.
+	// All same priority, no deps. IDs run against the expected order.
 	g := mustBuild(t, []*item.Item{
 		{ID: "A", Phase: "2", Priority: item.PriorityHigh, Status: item.StatusTodo},
-		{ID: "B", Phase: "1", Priority: item.PriorityHigh, Status: item.StatusTodo},
-		{ID: "C", Priority: item.PriorityHigh, Status: item.StatusTodo},
+		{ID: "B", Priority: item.PriorityHigh, Status: item.StatusTodo},
+		{ID: "C", Phase: "1", Priority: item.PriorityHigh, Status: item.StatusTodo},
 	})
-	// Active phase = "1" (earliest incomplete)
-	ready := g.Ready()
-	if len(ready) != 3 {
-		t.Fatalf("expected 3 ready, got %d", len(ready))
-	}
-	// B (phase 1 = active) first, C (no phase = neutral) second, A (phase 2 = wrong) last
-	if ready[0].ID != "B" {
-		t.Errorf("ready[0] = %s, want B (active phase)", ready[0].ID)
-	}
-	if ready[1].ID != "C" {
-		t.Errorf("ready[1] = %s, want C (no phase)", ready[1].ID)
-	}
-	if ready[2].ID != "A" {
-		t.Errorf("ready[2] = %s, want A (wrong phase)", ready[2].ID)
+
+	// Active phase "1" first, no phase (neutral) second, wrong phase last.
+	if got := idsOf(g.Ready()); !slices.Equal(got, []string{"C", "B", "A"}) {
+		t.Errorf("Ready() = %v, want [C B A]", got)
 	}
 }
 
@@ -531,6 +556,46 @@ func TestReady_CriticalPathIgnoresDoneItems(t *testing.T) {
 	}
 }
 
+func TestReady_CriticalPathSkipsDoneDependents(t *testing.T) {
+	tests := []struct {
+		name  string
+		items []*item.Item
+		want  []string
+	}{
+		{
+			name: "a done dependent adds no depth",
+			items: []*item.Item{
+				{ID: "A", Status: item.StatusTodo},
+				{ID: "B", Status: item.StatusTodo},
+				{ID: "C", Status: item.StatusDone, Dependencies: []string{"B"}},
+			},
+			want: []string{"A", "B"},
+		},
+		{
+			// B has depth 2 through D and E; A has depth 1 but unblocks more.
+			name: "a done dependent does not hide later ones",
+			items: []*item.Item{
+				{ID: "A", Status: item.StatusTodo},
+				{ID: "B", Status: item.StatusTodo},
+				{ID: "C", Status: item.StatusDone, Dependencies: []string{"B"}},
+				{ID: "D", Status: item.StatusTodo, Dependencies: []string{"B"}},
+				{ID: "E", Status: item.StatusTodo, Dependencies: []string{"D"}},
+				{ID: "F", Status: item.StatusTodo, Dependencies: []string{"A"}},
+				{ID: "G", Status: item.StatusTodo, Dependencies: []string{"A"}},
+			},
+			want: []string{"B", "A"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := idsOf(mustBuild(t, tt.items).Ready()); !slices.Equal(got, tt.want) {
+				t.Errorf("Ready() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // --- Unblock impact sorting ---
 
 func TestReady_UnblockImpact(t *testing.T) {
@@ -591,20 +656,6 @@ func TestReady_CombinedPhaseAndPriority(t *testing.T) {
 	}
 	if ready[0].ID != "A" {
 		t.Errorf("ready[0] = %s, want A (active phase beats higher priority)", ready[0].ID)
-	}
-}
-
-func TestBuild_LongCycle(t *testing.T) {
-	items := []*item.Item{
-		{ID: "A", Dependencies: []string{"C"}},
-		{ID: "B", Dependencies: []string{"A"}},
-		{ID: "C", Dependencies: []string{"B"}},
-		{ID: "D", Dependencies: nil},
-	}
-
-	_, err := Build(items)
-	if err == nil {
-		t.Fatal("expected error for cyclic dependency, got nil")
 	}
 }
 
