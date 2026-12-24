@@ -22,11 +22,6 @@ type StatusGroups struct {
 	Initial []string `yaml:"initial"`
 }
 
-// IsEmpty reports whether all status slices are nil or empty.
-func (sg StatusGroups) IsEmpty() bool {
-	return len(sg.Done) == 0 && len(sg.Active) == 0 && len(sg.Initial) == 0
-}
-
 // IsDone reports whether s belongs to the done group.
 func (sg StatusGroups) IsDone(s string) bool { return containsStatus(sg.Done, s) }
 

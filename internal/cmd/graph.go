@@ -45,10 +45,12 @@ func (g *GraphCmd) Run(rc *RunContext) error {
 
 	rc.printf("▶️ ready  🔄 active  🚫 blocked  ✅ done\n\n")
 
-	return g.renderText(rc, layers)
+	g.renderText(rc, layers)
+
+	return nil
 }
 
-func (g *GraphCmd) renderText(rc *RunContext, layers [][]string) error {
+func (g *GraphCmd) renderText(rc *RunContext, layers [][]string) {
 	maxIDLen := graphMaxIDLen(layers)
 
 	for i, layer := range layers {
@@ -59,11 +61,7 @@ func (g *GraphCmd) renderText(rc *RunContext, layers [][]string) error {
 		rc.printf("Layer %d\n", i)
 
 		for _, id := range layer {
-			it, ok := rc.Graph.Item(id)
-			if !ok {
-				return fmt.Errorf("internal error: graph layer references unknown item %q", id)
-			}
-
+			it, _ := rc.Graph.Item(id) // every id in a layer has an item
 			emoji := graphStatusEmoji(string(it.Status), rc.Graph.AllDepsDone(id), rc)
 			deps := rc.Graph.DependentsOf(id)
 			sort.Strings(deps)
@@ -75,8 +73,6 @@ func (g *GraphCmd) renderText(rc *RunContext, layers [][]string) error {
 			}
 		}
 	}
-
-	return nil
 }
 
 func graphMaxIDLen(layers [][]string) int {

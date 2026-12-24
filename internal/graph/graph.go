@@ -15,7 +15,8 @@ import (
 // depends on an id no item has.
 var ErrUnknownDependency = errors.New("unknown dependency")
 
-// Graph holds the dependency relationships between items.
+// Graph holds the dependency relationships between items. Build makes sure that
+// every id in forward and reverse is in items, and that forward has every item.
 type Graph struct {
 	items      map[string]*item.Item
 	forward    map[string][]string // item -> its dependencies
@@ -437,8 +438,7 @@ func (g *Graph) WaitingOn(id string) []string {
 	var waiting []string
 
 	for _, dep := range g.forward[id] {
-		i, ok := g.items[dep]
-		if !ok || !g.isDone(i.Status) {
+		if !g.isDone(g.items[dep].Status) {
 			waiting = append(waiting, dep)
 		}
 	}
@@ -493,11 +493,11 @@ func (g *Graph) countUnblockedBy(id string) int {
 	return n
 }
 
-// dependentState looks up depID, a dependent of id. ok is false when it is missing or done.
+// dependentState looks up depID, a dependent of id. ok is false when it is done.
 // allOthersDone reports whether every dependency of depID other than id is done.
 func (g *Graph) dependentState(id, depID string) (dep *item.Item, allOthersDone, ok bool) {
-	dep, found := g.items[depID]
-	if !found || g.isDone(dep.Status) {
+	dep = g.items[depID]
+	if g.isDone(dep.Status) {
 		return nil, false, false
 	}
 
@@ -506,8 +506,7 @@ func (g *Graph) dependentState(id, depID string) (dep *item.Item, allOthersDone,
 			continue
 		}
 
-		other, exists := g.items[otherDep]
-		if !exists || !g.isDone(other.Status) {
+		if !g.isDone(g.items[otherDep].Status) {
 			return dep, false, true
 		}
 	}
@@ -548,16 +547,8 @@ func (g *Graph) TopologicalLayers() [][]string {
 // set of nodes with no dependencies (roots).
 func (g *Graph) computeInDegree() (inDegree map[string]int, roots []string) {
 	inDegree = make(map[string]int, len(g.items))
-	for id := range g.items {
-		inDegree[id] = 0
-	}
-
 	for id, deps := range g.forward {
-		if _, ok := g.items[id]; !ok {
-			continue
-		}
-
-		inDegree[id] += len(deps)
+		inDegree[id] = len(deps)
 	}
 
 	for id, deg := range inDegree {
@@ -638,8 +629,7 @@ func (g *Graph) criticalDepthMap() map[string]int {
 			maxChild := 0
 
 			for _, depID := range g.reverse[id] {
-				dep, ok := g.items[depID]
-				if !ok || g.isDone(dep.Status) {
+				if g.isDone(g.items[depID].Status) {
 					continue
 				}
 
@@ -658,8 +648,7 @@ func (g *Graph) criticalDepthMap() map[string]int {
 // AllDepsDone reports whether all dependencies of the given item are done.
 func (g *Graph) AllDepsDone(id string) bool {
 	for _, dep := range g.forward[id] {
-		i, ok := g.items[dep]
-		if !ok || !g.isDone(i.Status) {
+		if !g.isDone(g.items[dep].Status) {
 			return false
 		}
 	}

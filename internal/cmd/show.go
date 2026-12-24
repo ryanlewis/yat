@@ -31,10 +31,6 @@ func (s *ShowCmd) Run(rc *RunContext) error {
 	deps := rc.Graph.DependenciesOf(item.ID)
 
 	if rc.JSON {
-		if deps == nil {
-			deps = []string{}
-		}
-
 		return rc.writeJSON(showJSON{
 			ID:           item.ID,
 			Title:        item.Title,
