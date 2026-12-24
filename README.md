@@ -24,7 +24,7 @@ Initialize a project:
 yat init
 ```
 
-This creates a `.yat.yaml` config and, if your items directory (default `spec/`) has no `.md` files yet, a sample item in it. The interactive prompt offers tab completion for choosing a directory.
+This creates a `.yat.yaml` config and, if your items directory (default `spec/`) has no `.md` files directly in it, a sample item there. The interactive prompt offers tab completion for choosing a directory.
 
 Items are loaded recursively, so you can organize them into subdirectories:
 
@@ -156,6 +156,7 @@ yat catches common mistakes at load time:
 - **Duplicate IDs** — two files with the same `id` field is an error.
 - **Unknown dependencies** — referencing an ID that doesn't exist in any file.
 - **Circular dependencies** — `A → B → A` is detected and reported with the involved IDs.
+- **Invalid frontmatter** — YAML that does not parse, or a field of the wrong type (`points: lots`), is an error, even in a file with no `id`.
 - **Invalid status/priority** — values not in the recognized set are rejected with the file path.
 
 ## Configuration

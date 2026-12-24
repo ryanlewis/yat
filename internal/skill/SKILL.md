@@ -8,7 +8,7 @@ yat is a CLI issue tracker. Items (stories, tasks, spikes) are Markdown files wi
 - **Writes change item files in place**: `yat start <id>` and `yat complete <id>` rewrite the item's `status` field and keep the rest of the file as it was.
 - **`yat add "<title>"` creates a new item file** and never overwrites one. Run it when asked to record new work.
 - **Read-only projects**: when `.yat.yaml` has `readonly: true`, `add`, `start` and `complete` fail with `project is read-only (readonly: true in .yat.yaml)`. This is expected, not a fault. Do the work the item describes and skip the status update. Do not edit the config or the item's frontmatter to get around it.
-- `yat init` creates `.yat.yaml`, an items directory if there is none and an example item if that directory has no `.md` files, and can append a short pointer to this skill to `CLAUDE.md` / `AGENTS.md` (a file that already has a `## yat (issue tracker)` section is skipped and listed under `skipped_agent_files` in `--json`). Run it only when asked.
+- `yat init` creates `.yat.yaml`, an items directory if there is none and an example item if that directory has no `.md` files directly in it, and can append a short pointer to this skill to `CLAUDE.md` / `AGENTS.md` (a file that already has a `## yat (issue tracker)` section is skipped and listed under `skipped_agent_files` in `--json`). Run it only when asked.
 - `yat skill install` / `yat skill uninstall` write to the agent's config directory. Do not run them unasked.
 
 ## Workflow
@@ -57,7 +57,7 @@ Always pass `--json` when you parse output. The shapes you will use most:
 
 Errors are not JSON: they print `error: <message>` to stderr and exit 1, with or without `--json`. A usage error (an unknown command or flag, a missing argument) prints `yat: error: <message>` to stderr and the usage text to stdout, and exits 80. Branch on the exit status.
 
-A `.md` file or subfolder yat cannot read, or a file whose frontmatter is not a YAML mapping or has no closing `---` line, is skipped with `warning: skipping <path>: <reason>` on stderr. The command still runs and stdout (including `--json`) is unaffected.
+A `.md` file or subfolder yat cannot read, or a file whose frontmatter is not a YAML mapping or has no closing `---` line, is skipped with `warning: skipping <path>: <reason>` on stderr. The command still runs and stdout (including `--json`) is unaffected. Frontmatter that is not valid YAML, or has a field of the wrong type (`points: lots`), is an error instead: no item command works until that file is fixed.
 
 ## Common flows
 
