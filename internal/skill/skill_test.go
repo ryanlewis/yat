@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -86,13 +87,10 @@ func TestLookupUnknown(t *testing.T) {
 }
 
 func TestAgentsSorted(t *testing.T) {
-	agents := Agents()
-	if len(agents) == 0 {
-		t.Fatal("no agents registered")
-	}
-	for i := 1; i < len(agents); i++ {
-		if agents[i-1].Name() > agents[i].Name() {
-			t.Errorf("agents not sorted: %s > %s", agents[i-1].Name(), agents[i].Name())
+	// Repeated, as the registry is a map, which Go walks in random order.
+	for range 200 {
+		if got, want := AgentNames(), "claude, codex, pi"; got != want {
+			t.Fatalf("AgentNames = %q, want %q", got, want)
 		}
 	}
 }
@@ -251,6 +249,14 @@ func TestAgentDefaultDirNoHome(t *testing.T) {
 				t.Errorf("error %q does not name $%s", err, agentConfigEnv[name])
 			}
 		})
+	}
+}
+
+func TestPiDefaultDirBareTilde(t *testing.T) {
+	t.Setenv("HOME", fakeHome)
+	t.Setenv(agentConfigEnv[piName], "~")
+	if dir, err := (piAgent{}).DefaultDir(); err != nil || dir != filepath.Join(fakeHome, "skills", "yat") {
+		t.Errorf("DefaultDir = %q, %v, want the skill under $HOME", dir, err)
 	}
 }
 
@@ -454,6 +460,62 @@ func TestInstallNestedFile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(dir, "sub", skillFileName))
 	if err != nil || string(data) != Render() {
 		t.Errorf("nested file = %q, %v", data, err)
+	}
+}
+
+// manyFilesAgent installs several files, which no registered agent does yet.
+type manyFilesAgent struct{ claudeAgent }
+
+func (manyFilesAgent) Files() map[string][]byte {
+	return map[string][]byte{
+		"a.md": []byte(Render()), "b.md": []byte(Render()), "c.md": []byte(Render()), "d.md": []byte(Render()),
+	}
+}
+
+func TestFileListsSortedAndSplitByOwner(t *testing.T) {
+	a, dir := manyFilesAgent{}, t.TempDir()
+
+	check := func(installed, foreign []string) {
+		t.Helper()
+		// Repeated, as the files are in a map, which Go walks in random order.
+		for range 200 {
+			if got := InstalledFiles(a, dir); !slices.Equal(got, installed) {
+				t.Fatalf("InstalledFiles = %q, want %q", got, installed)
+			}
+			if got := ForeignFiles(a, dir); !slices.Equal(got, foreign) {
+				t.Fatalf("ForeignFiles = %q, want %q", got, foreign)
+			}
+		}
+	}
+
+	check(nil, nil)
+	if err := Install(a, dir); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	check([]string{"a.md", "b.md", "c.md", "d.md"}, nil)
+
+	for _, name := range []string{"b.md", "c.md", "d.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("not yat\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check([]string{"a.md"}, []string{"b.md", "c.md", "d.md"})
+}
+
+func TestUninstallReportsFileItCannotRemove(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := t.TempDir()
+	if err := Install(claudeAgent{}, dir); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := Uninstall(claudeAgent{}, dir, true); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("Uninstall err = %v, want permission denied", err)
 	}
 }
 

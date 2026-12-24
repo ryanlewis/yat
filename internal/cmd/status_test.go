@@ -86,6 +86,7 @@ func TestPluralizeType(t *testing.T) {
 	}{
 		{"Task", "tasks"},
 		{"Story", "stories"},
+		{"Frenzy", "frenzies"},
 		{"Spike", "spikes"},
 		{"Fix", "fixes"},
 		{"Bus", "buses"},
@@ -136,10 +137,13 @@ func TestFormatTypeCounts_CleanedTypesMerge(t *testing.T) {
 }
 
 func TestFormatTypeCounts_CustomOrder(t *testing.T) {
-	got := formatTypeCounts(map[string]int{"Epic": 1, "Bug": 1, "Chore": 3, "Task": 9})
 	want := []string{"9 tasks", "3 chores", "1 bug", "1 epic"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Errorf("got %q, want %q", got, want)
+	// Repeated, as the counts are in a map, which Go walks in random order.
+	for range 200 {
+		got := formatTypeCounts(map[string]int{"Epic": 1, "Bug": 1, "Chore": 3, "Task": 9})
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("got %q, want %q", got, want)
+		}
 	}
 }
 
