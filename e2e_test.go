@@ -16,12 +16,31 @@ import (
 const testItemID = "TK-001"
 
 // TestMain builds the yat binary once before all e2e tests.
+func TestMain(m *testing.M) {
+	// The child of TestParse_ExitAfterParse exits inside its test, which would
+	// leave a binary behind, and does not run one.
+	if os.Getenv(exitAfterParseEnv) == "1" {
+		os.Exit(m.Run())
+	}
+
+	os.Exit(runWithBinary(m))
+}
+
+// runWithBinary builds yat into a temp folder of its own, so two test runs in
+// one checkout never share a binary, runs the tests and removes the folder.
 //
 // When YAT_E2E_COVERDIR is set, the binary is built with coverage
 // instrumentation and every run writes its counters there (via GOCOVERDIR),
 // so `make test` can count main.go, which only the e2e tests exercise.
-func TestMain(m *testing.M) {
-	build := []string{"build", "-o", "yat_test_bin"}
+func runWithBinary(m *testing.M) int {
+	binDir, err := os.MkdirTemp("", "yat-e2e-")
+	if err != nil {
+		panic("failed to create a folder for the yat binary: " + err.Error())
+	}
+	defer os.RemoveAll(binDir)
+
+	// Given a folder, go build picks the name: yat, or yat.exe on Windows.
+	build := []string{"build", "-o", binDir}
 	if dir := os.Getenv("YAT_E2E_COVERDIR"); dir != "" {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
@@ -37,14 +56,10 @@ func TestMain(m *testing.M) {
 	if out, err := exec.Command("go", append(build, ".")...).CombinedOutput(); err != nil {
 		panic("failed to build yat binary: " + err.Error() + "\n" + string(out))
 	}
-	abs, err := filepath.Abs("yat_test_bin")
-	if err != nil {
-		panic("failed to resolve yat binary path: " + err.Error())
-	}
-	yatBinPath = abs
-	code := m.Run()
-	os.Remove("yat_test_bin")
-	os.Exit(code)
+	// On Windows, exec finds yat.exe under this name.
+	yatBinPath = filepath.Join(binDir, "yat")
+
+	return m.Run()
 }
 
 var yatBinPath string
