@@ -437,8 +437,9 @@ func TestInferPrefix(t *testing.T) {
 		{ID: "B-1", Type: "Task"}, {ID: "B-2", Type: "Task"}, {ID: "A-1", Type: "Task"},
 	}
 
-	// Repeated, as the counts are in a map, which Go walks in random order.
-	for range 20 {
+	// Repeated, as the counts are in a map, whose random order only sometimes
+	// puts C- after B-.
+	for range 200 {
 		if got, ok := inferPrefix(items, "task"); !ok || got != "B-" {
 			t.Fatalf("inferPrefix = %q, %v, want B-, the first of the two most used", got, ok)
 		}

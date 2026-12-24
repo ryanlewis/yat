@@ -75,7 +75,8 @@ func TestDashboardCmd_ReadyLimit(t *testing.T) {
 func TestDashboardCmd_InProgressLimit(t *testing.T) {
 	items := make([]*item.Item, 0, dashboardInProgressLimit+1)
 	for i := range dashboardInProgressLimit + 1 {
-		items = append(items, &item.Item{ID: fmt.Sprintf("T-%02d", i), Title: "t", Status: item.StatusInProgress})
+		id := fmt.Sprintf("T-%02d", dashboardInProgressLimit-i) // last id first
+		items = append(items, &item.Item{ID: id, Title: "t", Status: item.StatusInProgress})
 	}
 	rc, buf := newTestContext(t, items, true)
 
@@ -108,7 +109,9 @@ func TestWriteNoProject(t *testing.T) {
 	if err := WriteNoProject(&buf, false, defaultDir); err != nil {
 		t.Fatalf("WriteNoProject: %v", err)
 	}
-	if !strings.Contains(buf.String(), "yat init") {
-		t.Errorf("expected yat init hint, got: %s", buf.String())
+	want := "No yat project found here (no \"spec\" directory).\n" +
+		"Run `yat init` to create one, or use --dir to point at an existing items directory.\n"
+	if got := buf.String(); got != want {
+		t.Errorf("output = %q, want %q", got, want)
 	}
 }

@@ -88,7 +88,7 @@ func TestLookupUnknown(t *testing.T) {
 
 func TestAgentsSorted(t *testing.T) {
 	// Repeated, as the registry is a map, which Go walks in random order.
-	for range 20 {
+	for range 200 {
 		if got, want := AgentNames(), "claude, codex, pi"; got != want {
 			t.Fatalf("AgentNames = %q, want %q", got, want)
 		}
@@ -478,7 +478,7 @@ func TestFileListsSortedAndSplitByOwner(t *testing.T) {
 	check := func(installed, foreign []string) {
 		t.Helper()
 		// Repeated, as the files are in a map, which Go walks in random order.
-		for range 20 {
+		for range 200 {
 			if got := InstalledFiles(a, dir); !slices.Equal(got, installed) {
 				t.Fatalf("InstalledFiles = %q, want %q", got, installed)
 			}

@@ -24,7 +24,7 @@ func outputItems() []*item.Item {
 		{ID: "DOC-1", Title: "Docs", Type: "Task", Status: item.StatusTodo, Points: 1, FilePath: "spec/doc-1.md",
 			Body: "Write them.\n"},
 		{ID: "TK-4", Title: "Load files", Type: "Story", Priority: item.PriorityCritical, Status: item.StatusTodo,
-			Points: 5, Phase: "beta", Dependencies: []string{"TK-1"}},
+			Points: 5, Phase: "beta", Dependencies: []string{"TK-1"}, FilePath: "spec/tk-4.md"},
 		{ID: "TK-5", Title: "Ship", Type: "Task", Priority: item.PriorityMedium, Status: item.StatusTodo,
 			Phase: "beta", Dependencies: []string{"TK-4"}},
 		{ID: "TK-11", Title: "Draw the graph", Type: "Story", Priority: item.PriorityMedium, Status: item.StatusTodo,
@@ -113,6 +113,10 @@ Priority:   |  Type: Task  |  Points: 1  |  Phase: ` + `
 File: spec/doc-1.md
 
 Write them.
+`},
+		{name: "next with no body", cmd: &NextCmd{}, items: outputItems()[3:6], want: `TK-4: Load files
+Priority: Critical  |  Type: Story  |  Points: 5  |  Phase: beta
+File: spec/tk-4.md
 `},
 		{name: "ready", cmd: &ReadyCmd{}, items: outputItems(), want: `READY
   DOC-1            Task   Docs
