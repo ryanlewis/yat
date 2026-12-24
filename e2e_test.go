@@ -905,6 +905,27 @@ func TestE2E_InvalidStatus(t *testing.T) {
 	}
 }
 
+// yaml.v3 panics on this frontmatter; yat must report it like other invalid YAML.
+func TestE2E_FrontmatterThatPanicsYAML(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	items := filepath.Join(dir, "spec")
+	os.MkdirAll(items, 0o755)
+
+	writeItem(t, items, "bad.md", "---\nid: BAD\n? [a]\n: b\n<<: {x: 1}\n---\n")
+
+	_, stderr, code := run(t, dir, "status")
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.HasPrefix(stderr, "error: ") || !strings.Contains(stderr, "bad.md: yaml: ") {
+		t.Errorf("stderr should be one error naming bad.md, got: %s", stderr)
+	}
+	if strings.Contains(stderr, "goroutine") {
+		t.Errorf("stderr holds a stack trace: %s", stderr)
+	}
+}
+
 func TestE2E_UnknownDependency(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

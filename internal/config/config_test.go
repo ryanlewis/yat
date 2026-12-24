@@ -329,6 +329,33 @@ func TestLoad_InvalidAliasKey(t *testing.T) {
 	}
 }
 
+// yaml.v3 panics on a list used as a key next to a merge key.
+func TestLoad_ListAsKeyWithMergeKey(t *testing.T) {
+	tests := []struct{ name, content string }{
+		{"top level", "? [a]\n: b\n<<: {dir: x}\n"},
+		{"field_aliases", "field_aliases:\n  ? [a]\n  : b\n  <<: {status: state}\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+
+			path := filepath.Join(dir, ".yat.yaml")
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			want := "parsing config " + path + ": yaml: runtime error: hash of unhashable type []interface {} " +
+				"(is a list or mapping used as a key?)"
+
+			if _, err := config.Load(); err == nil || err.Error() != want {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
 func TestDefaults_NoStatusesKey(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

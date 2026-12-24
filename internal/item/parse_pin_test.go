@@ -167,6 +167,7 @@ func TestParseWithOptions_FrontmatterErrors(t *testing.T) {
 		parsing    = "parsing frontmatter in a.md: yaml: "
 		unmarshal  = parsing + "unmarshal errors:\n  "
 		notMapping = "frontmatter is not a YAML mapping: a.md"
+		badKey     = "runtime error: hash of unhashable type []interface {} (is a list or mapping used as a key?)"
 	)
 
 	tests := []struct {
@@ -197,6 +198,9 @@ func TestParseWithOptions_FrontmatterErrors(t *testing.T) {
 		},
 		{"ignored, key is a list", "yat: ignore\n? [a]\n: b\n", unmarshal + "line 3: cannot unmarshal !!seq into string"},
 		{"ignored, in a list", "- yat: ignore\n", notMapping},
+		// yaml.v3 panics on these.
+		{"list as a key, with a merge key", "id: A\n? [a]\n: b\n<<: {x: 1}\n", parsing + badKey},
+		{"ignored, list as a key, with a merge key", "yat: ignore\n? [a]\n: b\n<<: {x: 1}\n", parsing + badKey},
 	}
 
 	for _, tt := range tests {
