@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -903,5 +904,83 @@ func TestLoad_InvalidConfigWithRelativeDirNamesFileOnce(t *testing.T) {
 
 	if strings.Contains(err.Error(), "merged") {
 		t.Errorf("error %q says the file was merged with another", err)
+	}
+}
+
+func TestLoad_PartialStatuses(t *testing.T) {
+	var (
+		done    = []string{"done", "complete", "completed", "closed"}
+		active  = []string{"in-progress", "active", "started"}
+		initial = []string{"todo", "draft", "backlog", "new"}
+	)
+
+	tests := []struct {
+		name, statuses string
+		want           config.StatusGroups
+	}{
+		{"no groups", "{}", config.StatusGroups{Done: done, Active: active, Initial: initial}},
+		{"all lists empty", "{done: [], active: [], initial: []}",
+			config.StatusGroups{Done: done, Active: active, Initial: initial}},
+		{"done only", "{done: [shipped]}",
+			config.StatusGroups{Done: []string{"shipped"}, Active: active, Initial: initial}},
+		{"active only", "{active: [wip]}",
+			config.StatusGroups{Done: done, Active: []string{"wip"}, Initial: initial}},
+		{"initial only", "{initial: [idea]}",
+			config.StatusGroups{Done: done, Active: active, Initial: []string{"idea"}}},
+		{"done and active", "{done: [shipped], active: [wip]}",
+			config.StatusGroups{Done: []string{"shipped"}, Active: []string{"wip"}, Initial: initial}},
+		{"done and initial", "{done: [shipped], initial: [idea]}",
+			config.StatusGroups{Done: []string{"shipped"}, Active: active, Initial: []string{"idea"}}},
+		{"active and initial", "{active: [wip], initial: [idea]}",
+			config.StatusGroups{Done: done, Active: []string{"wip"}, Initial: []string{"idea"}}},
+		{"explicit empty list", "{done: [shipped], active: [], initial: [idea]}",
+			config.StatusGroups{Done: []string{"shipped"}, Active: active, Initial: []string{"idea"}}},
+		{"default word used in another group", "{active: [new]}",
+			config.StatusGroups{Done: done, Active: []string{"new"}, Initial: []string{"todo", "draft", "backlog"}}},
+		{"first default words used in another group", "{initial: [in-progress, done]}",
+			config.StatusGroups{
+				Done:    []string{"complete", "completed", "closed"},
+				Active:  []string{"active", "started"},
+				Initial: []string{"in-progress", "done"},
+			}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+
+			content := []byte("statuses: " + tt.statuses + "\n")
+			if err := os.WriteFile(filepath.Join(dir, ".yat.yaml"), content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if !reflect.DeepEqual(cfg.Statuses, tt.want) {
+				t.Errorf("Statuses = %v, want %v", cfg.Statuses, tt.want)
+			}
+		})
+	}
+}
+
+// When another group uses every default word of an omitted group, there is
+// nothing left to fill it with, so the clash is reported.
+func TestLoad_PartialStatusesNoDefaultLeft(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	content := []byte("statuses: {initial: [started, active, in-progress]}\n")
+	if err := os.WriteFile(filepath.Join(dir, ".yat.yaml"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := config.Load()
+	if want := `status "started" appears in both active and initial groups`; err == nil ||
+		!strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want it to contain %q", err, want)
 	}
 }
