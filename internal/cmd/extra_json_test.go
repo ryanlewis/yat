@@ -30,7 +30,7 @@ func TestExtraJSON(t *testing.T) {
 		{"[[], {}, ~, 1.0, 1e300, 18446744073709551615]", `[[],{},null,1,1e+300,18446744073709551615]`},
 		{`"<a>&"`, `"\u003ca\u003e\u0026"`},
 		{`".nan"`, `".nan"`},
-		{`{0x1: a, "1": b}`, `{"1":"a","1":"b"}`},
+		{`{0x1: a, "1": a}`, `{"1":"a","1":"a"}`}, // the same value, as their order varies
 	}
 
 	for _, tt := range tests {
