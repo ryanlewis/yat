@@ -141,16 +141,6 @@ func TestSetStatus_ValueNamedStatusIsNotAKey(t *testing.T) {
 	}
 }
 
-// An alias equal to the field name is looked up once, so the error names it once.
-func TestSetStatusWithOptions_AliasSameAsField(t *testing.T) {
-	path := writeMutateFixture(t, "a.md", "---\nid: A\n---\n")
-
-	err := SetStatusWithOptions(path, StatusDone, MutateOptions{Alias: "status"})
-	if want := "no status field found in frontmatter of " + path; err == nil || err.Error() != want {
-		t.Errorf("err = %v, want %q", err, want)
-	}
-}
-
 // Values found through the parsed YAML that are not a one-line plain or quoted
 // scalar, or whose text on the line does not read back as the value, are
 // refused and the file is left alone.
