@@ -307,6 +307,7 @@ func (c *Config) Validate() error {
 
 // MergeFrom fills zero-valued fields in c from other.
 // ReadOnly uses OR semantics: true if either config sets it.
+// Statuses are merged per group: c keeps each group it sets.
 // FieldAliases are merged per-key with c taking precedence.
 func (c *Config) MergeFrom(other *Config) {
 	if c.Dir == "" {
@@ -315,8 +316,16 @@ func (c *Config) MergeFrom(other *Config) {
 
 	c.ReadOnly = c.ReadOnly || other.ReadOnly
 
-	if c.Statuses.IsEmpty() {
-		c.Statuses = other.Statuses
+	if len(c.Statuses.Done) == 0 {
+		c.Statuses.Done = other.Statuses.Done
+	}
+
+	if len(c.Statuses.Active) == 0 {
+		c.Statuses.Active = other.Statuses.Active
+	}
+
+	if len(c.Statuses.Initial) == 0 {
+		c.Statuses.Initial = other.Statuses.Initial
 	}
 
 	if c.Phases == nil {
