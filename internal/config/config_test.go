@@ -984,3 +984,82 @@ func TestLoad_PartialStatusesNoDefaultLeft(t *testing.T) {
 		t.Fatalf("err = %v, want it to contain %q", err, want)
 	}
 }
+
+// Each status group comes from the project config if it sets that group, then
+// from the config near the items, then from the defaults.
+func TestLoadWithFallback_MergesStatusGroups(t *testing.T) {
+	const allThree = "{done: [shipped], active: [wip], initial: [idea]}"
+
+	tests := []struct {
+		name, project, items string
+		want                 config.StatusGroups
+		wantErr              string
+	}{
+		{
+			name: "items config fills the group the project omits", project: "{done: [shipped], initial: [idea]}",
+			items: "{active: [wip]}",
+			want:  config.StatusGroups{Done: []string{"shipped"}, Active: []string{"wip"}, Initial: []string{"idea"}},
+		},
+		{
+			name: "project wins a group both set", project: "{done: [shipped]}",
+			items: "{done: [closed], active: [wip]}",
+			want: config.StatusGroups{
+				Done: []string{"shipped"}, Active: []string{"wip"}, Initial: []string{"todo", "draft", "backlog", "new"},
+			},
+		},
+		{
+			name: "project sets all three", project: allThree,
+			items: "{done: [a], active: [b], initial: [c]}",
+			want:  config.StatusGroups{Done: []string{"shipped"}, Active: []string{"wip"}, Initial: []string{"idea"}},
+		},
+		{
+			name: "project sets none", project: "{}", items: allThree,
+			want: config.StatusGroups{Done: []string{"shipped"}, Active: []string{"wip"}, Initial: []string{"idea"}},
+		},
+		{
+			name: "merged groups clash", project: "{done: [shipped]}", items: "{active: [shipped]}",
+			wantErr: `status "shipped" appears in both done and active groups`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			projectDir, itemsDir := t.TempDir(), t.TempDir()
+			t.Chdir(projectDir)
+
+			projectPath := filepath.Join(projectDir, ".yat.yaml")
+			content := "dir: " + itemsDir + "\nstatuses: " + tt.project + "\n"
+			if err := os.WriteFile(projectPath, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			itemsPath := filepath.Join(itemsDir, ".yat.yaml")
+			if err := os.WriteFile(itemsPath, []byte("statuses: "+tt.items+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg, err := config.Load()
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("expected an error, got statuses %v", cfg.Statuses)
+				}
+
+				for _, want := range []string{tt.wantErr, projectPath, itemsPath} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q does not contain %q", err, want)
+					}
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if !reflect.DeepEqual(cfg.Statuses, tt.want) {
+				t.Errorf("Statuses = %v, want %v", cfg.Statuses, tt.want)
+			}
+		})
+	}
+}
