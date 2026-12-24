@@ -33,6 +33,7 @@ func addFileSeeds(f *testing.F) {
 		"---\nid: A\n? status\n: todo\nextra: &x {a: [1, 2]}\nmore: *x\n--- \nbody",
 		"---\nid: A\n\"st\\x61tus\": todo\n---\n---\nid: B\n---\n",
 		"---\n{id: A, status: todo}\n---\n",
+		"---\n{id: A,\nstatus: todo, owner: sam, points: 3\n}\n---\n",
 		"---\nkey: A\nstate: in-progress\nstatus: Low\nneeds: [B, B]\n---\n",
 		"---\nid: A\nstate: todo\n? priority\n: High\n---\n",
 		"---\nyat: ignore\nid: A\n---\n",
