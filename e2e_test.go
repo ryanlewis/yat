@@ -33,11 +33,18 @@ func TestMain(m *testing.M) {
 // instrumentation and every run writes its counters there (via GOCOVERDIR),
 // so `make test` can count main.go, which only the e2e tests exercise.
 func runWithBinary(m *testing.M) int {
-	binDir, err := os.MkdirTemp("", "yat-e2e-")
+	// GOTMPDIR, when set, names a folder that allows running programs; the
+	// default temp folder may not.
+	binDir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "yat-e2e-")
 	if err != nil {
 		panic("failed to create a folder for the yat binary: " + err.Error())
 	}
 	defer os.RemoveAll(binDir)
+
+	// The tests run yat from other folders, so a relative path would not do.
+	if binDir, err = filepath.Abs(binDir); err != nil {
+		panic("failed to resolve the folder for the yat binary: " + err.Error())
+	}
 
 	// Given a folder, go build picks the name: yat, or yat.exe on Windows.
 	build := []string{"build", "-o", binDir}
