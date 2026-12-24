@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -86,6 +85,7 @@ func FuzzConfig(f *testing.F) {
 		"field_aliases: {title: status, status: title}\n",
 		"dir: ~/x\n--- \ndir: [\n",
 		"a: &a [*a]\n",
+		"<<: {readonly: true}\n? [x]\n: 1\n", // makes yaml.v3 panic
 	} {
 		f.Add([]byte(seed))
 	}
@@ -99,17 +99,20 @@ func FuzzConfig(f *testing.F) {
 
 	writeItemFile(f, itemsDir, "a.md", "---\nid: A\nstatus: done\nphase: p1\n---\n# First\n")
 	writeItemFile(f, itemsDir, "b.md", "---\nid: B\ndependencies: [A, C]\nphase: p2\n---\n")
-	writeItemFile(f, itemsDir, "c.md", "---\nid: C\ntitle: Third\npriority: High\nstate: x\n---\nBody\n")
+	// Loads under the field_aliases seeds too, which read the status from state or title.
+	writeItemFile(f, itemsDir, "c.md", "---\nid: C\ntitle: todo\npriority: High\nstate: todo\n---\nBody\n")
 	writeItemFile(f, itemsDir, "d.md", "---\nkey: D\nneeds: [A]\n---\n")
 	f.Setenv("HOME", dir)
-	f.Chdir(dir)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// Not f.Chdir: go test finds testdata/fuzz from the working directory.
+		t.Chdir(dir)
 		writeItemFile(t, dir, config.DefaultConfigFile, string(data))
 
 		cfg, err := config.LoadWithFallback("")
-		// A status named "" loads, but the status command then fails on it.
-		if err != nil || slices.Contains(cfg.Statuses.AllValid(), "") {
+		// With "" as the default status, an item without one can load with a
+		// status in no group, which the status command refuses.
+		if err != nil || cfg.Statuses.DefaultInitial() == "" {
 			return
 		}
 
