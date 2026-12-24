@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,6 +152,163 @@ func TestInitCmd_DirRoundTrip(t *testing.T) {
 			}
 			if cfg.Dir != tc.dir {
 				t.Errorf("loaded dir = %q, want %q\nconfig: %q", cfg.Dir, tc.dir, data)
+			}
+		})
+	}
+}
+
+// isolateInit moves into an empty temp folder and points HOME and every agent's
+// config folder at another, so init cannot reach the real ones.
+func isolateInit(t *testing.T) (dir string) {
+	t.Helper()
+
+	home := t.TempDir()
+	for _, env := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR"} {
+		t.Setenv(env, home)
+	}
+
+	return chdirTemp(t)
+}
+
+// TestInitCmd_WholeOutput compares everything init prints, prompts included.
+func TestInitCmd_WholeOutput(t *testing.T) {
+	existing := map[string]string{"spec/a.md": "", "spec/b.md": ""}
+
+	tests := []struct {
+		name   string
+		files  map[string]string // a name ending in / is a folder
+		dir    string
+		json   bool
+		stdin  string
+		stdout string
+		stderr string
+	}{
+		{
+			name:  "new folder, chosen at the prompt",
+			files: map[string]string{"CLAUDE.md": "", "docs/": "", "work/a.md": ""},
+			stdin: "items\ny\ny\ny\n",
+			stdout: `Directories: docs/  work/ (1 item)
+Items directory [spec]: Directory "items" does not exist and will be created.
+Use this path? [Y/n]: Add yat instructions to CLAUDE.md? [Y/n]: ` + `
+yat will:
+  create .yat.yaml (dir: items)
+  create items/
+  create items/example.md
+  append yat instructions to CLAUDE.md
+
+Proceed? [Y/n]: ` + `
+Initialized yat project.
+  config:  .yat.yaml
+  items:   items/
+  example: items/example.md
+  updated: CLAUDE.md
+`,
+		},
+		{
+			name: "folder with items", files: existing, dir: "spec", stdin: " YES \n",
+			stdout: `
+Found 2 existing items in spec/
+
+yat will:
+  create .yat.yaml (dir: spec)
+
+Proceed? [Y/n]: ` + `
+Initialized yat project.
+  config:  .yat.yaml
+  items:   spec/ (2 existing items)
+`,
+		},
+		{
+			name: "folder with items, --json", files: existing, dir: "spec", json: true, stdin: "y\n",
+			stdout: `{
+  "config_file": ".yat.yaml",
+  "dir": "spec",
+  "created": false
+}
+`,
+			stderr: `
+Found 2 existing items in spec/
+
+yat will:
+  create .yat.yaml (dir: spec)
+
+Proceed? [Y/n]: `,
+		},
+		{
+			name: "end of input is a no", files: existing, dir: "spec",
+			stdout: `
+Found 2 existing items in spec/
+
+yat will:
+  create .yat.yaml (dir: spec)
+
+Proceed? [Y/n]: Aborted.
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := isolateInit(t)
+
+			for name, content := range tt.files {
+				mkdirs(t, dir, filepath.Dir(name+"x"))
+
+				if !strings.HasSuffix(name, "/") {
+					writeItemFile(t, dir, name, content)
+				}
+			}
+
+			var stdout, stderr bytes.Buffer
+			if err := (&InitCmd{Dir: tt.dir}).Run(tt.json, &stdout, &stderr, strings.NewReader(tt.stdin)); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+
+			if got := stdout.String(); got != tt.stdout {
+				t.Errorf("stdout:\n%s\nwant:\n%s", got, tt.stdout)
+			}
+
+			if got := stderr.String(); got != tt.stderr {
+				t.Errorf("stderr:\n%s\nwant:\n%s", got, tt.stderr)
+			}
+		})
+	}
+}
+
+// When a step fails, init reports which and does not claim it initialized.
+func TestInitCmd_Errors(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		setup func(t *testing.T, dir string)
+		dir   string
+		want  string
+	}{
+		{"no home for ~", func(t *testing.T, _ string) { t.Setenv("HOME", "") },
+			"~/items", "$HOME is not defined"},
+		{"items folder under a file", func(t *testing.T, dir string) { writeItemFile(t, dir, "file", "") },
+			"file/items", "creating directory file/items: "},
+		{"sample item's name is a folder", func(t *testing.T, dir string) { mkdirs(t, dir, "spec/example.md") },
+			"spec", "writing sample item: "},
+		{"config is a dangling symlink", func(t *testing.T, dir string) {
+			if err := os.Symlink("nowhere", filepath.Join(dir, ".yat.yaml")); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
+		}, "spec", "writing .yat.yaml: "},
+		{"agent file is a folder", func(t *testing.T, dir string) { mkdirs(t, dir, "CLAUDE.md") },
+			"spec", "opening CLAUDE.md: "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.setup(t, isolateInit(t))
+
+			var buf bytes.Buffer
+
+			err := (&InitCmd{Dir: tt.dir}).Run(false, &buf, &buf, strings.NewReader("y\ny\n"))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+
+			if strings.Contains(buf.String(), "Initialized") {
+				t.Errorf("claimed success:\n%s", buf.String())
 			}
 		})
 	}
@@ -499,6 +657,29 @@ func TestPromptDir_ExistingDir(t *testing.T) {
 
 	if strings.Contains(buf.String(), "does not exist") {
 		t.Error("unexpected non-existence warning for existing directory")
+	}
+}
+
+func TestPromptDir_TildeWithoutHome(t *testing.T) {
+	mkdirs(t, isolateInit(t), "items")
+	t.Setenv("HOME", "")
+
+	var buf bytes.Buffer
+	if got := promptDir(bufio.NewScanner(strings.NewReader("~/x\nitems\n")), &buf); got != "items" {
+		t.Errorf("promptDir = %q, want items", got)
+	}
+
+	if !strings.Contains(buf.String(), "Cannot expand ~: ") {
+		t.Errorf("expected the reason ~/x was refused, got:\n%s", buf.String())
+	}
+}
+
+// End of input picks the default rather than asking again forever.
+func TestPromptDir_EndOfInput(t *testing.T) {
+	isolateInit(t)
+
+	if got := promptDir(bufio.NewScanner(strings.NewReader("")), io.Discard); got != defaultDir {
+		t.Errorf("promptDir = %q, want %s", got, defaultDir)
 	}
 }
 

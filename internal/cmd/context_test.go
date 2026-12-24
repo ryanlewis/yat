@@ -120,6 +120,20 @@ func TestNewRunContext_CustomStatuses(t *testing.T) {
 	}
 }
 
+func TestNewRunContext_PhaseOrder(t *testing.T) {
+	dir := t.TempDir()
+	writeItemFile(t, dir, "a.md", "---\nid: A\nstatus: todo\nphase: alpha\n---\n")
+	writeItemFile(t, dir, "b.md", "---\nid: B\nstatus: todo\nphase: beta\n---\n")
+
+	cfg := defaultConfig()
+	cfg.Phases = []string{"beta", "alpha"}
+
+	rc, _ := newAddContext(t, dir, cfg, false)
+	if got := rc.Graph.ActivePhase(); got != "beta" {
+		t.Errorf("active phase = %q, want beta, the first in the configured order", got)
+	}
+}
+
 type runner interface{ Run(*RunContext) error }
 
 // runLocked runs c with a context from NewLockedRunContext, as yat does for a

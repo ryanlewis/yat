@@ -234,6 +234,9 @@ func TestStatusCmd_EmptyProject(t *testing.T) {
 	if !strings.Contains(out, "0 items") {
 		t.Errorf("expected '0 items', got:\n%s", out)
 	}
+	if strings.Contains(out, "Ready now") || strings.Contains(out, "Deepest layer") {
+		t.Errorf("empty project should not list ready or deepest items, got:\n%s", out)
+	}
 }
 
 func TestStatusCmd_EmptyProject_JSON(t *testing.T) {

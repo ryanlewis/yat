@@ -3,11 +3,13 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/ryanlewis/yat/internal/config"
 	"github.com/ryanlewis/yat/internal/item"
@@ -71,7 +73,7 @@ func TestAddCmd_NextIDAndFolderForType(t *testing.T) {
 	dir := addTestDir(t)
 	rc, buf := newAddContext(t, dir, defaultConfig(), false)
 
-	runAdd(t, rc, &AddCmd{Title: "Write the docs", Type: "Task", Priority: "high", Dep: []string{"TK-002"}, Points: 2})
+	runAdd(t, rc, &AddCmd{Title: "Write the docs", Type: "Task", Priority: "high", Dep: []string{"TK-002", "TK-002"}, Points: 2})
 
 	path := filepath.Join(dir, "tasks", "TK-007-write-the-docs.md")
 	want := "---\nid: TK-007\ntitle: Write the docs\ntype: Task\npriority: High\npoints: 2\n" +
@@ -118,8 +120,9 @@ func TestAddCmd_Prefix(t *testing.T) {
 
 	runAdd(t, rc, &AddCmd{Title: "New thing", Type: "Bug", Prefix: "BG-"})
 
-	if _, err := os.Stat(filepath.Join(dir, "BG-001-new-thing.md")); err != nil {
-		t.Errorf("expected BG-001 at the items root: %v", err)
+	want := "---\nid: BG-001\ntitle: New thing\ntype: Bug\nstatus: todo\n---\n"
+	if got := readFile(t, filepath.Join(dir, "BG-001-new-thing.md")); got != want {
+		t.Errorf("file =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -210,6 +213,12 @@ func TestAddCmd_SkippedFiles(t *testing.T) {
 			wantErr: `dependency "TK-100" not found (2 files were skipped as unreadable; see warnings)`,
 		},
 		{
+			name:    "--dep with one skipped file",
+			skipped: []string{"notes.md"},
+			a:       AddCmd{Title: "New", Type: "Task", ID: "TK-200", Dep: []string{"TK-100"}},
+			wantErr: `dependency "TK-100" not found (1 file was skipped as unreadable; see warnings)`,
+		},
+		{
 			name:    "--id still works",
 			skipped: []string{"notes.md"},
 			a:       AddCmd{Title: "New", Type: "Task", ID: "TK-100"},
@@ -264,9 +273,11 @@ func TestAddCmd_ExplicitID(t *testing.T) {
 		t.Errorf("expected an existing id to be refused, got: %v", err)
 	}
 
-	err = (&AddCmd{Title: "x", ID: "../x", stdin: strings.NewReader("")}).Run(rc)
-	if err == nil || !strings.Contains(err.Error(), "invalid id") {
-		t.Errorf("expected a path in the id to be refused, got: %v", err)
+	for _, id := range []string{"../x", " TK-9", ".", "\x01TK-9"} {
+		err = (&AddCmd{Title: "x", ID: id, stdin: strings.NewReader("")}).Run(rc)
+		if err == nil || !strings.Contains(err.Error(), "invalid id") {
+			t.Errorf("expected id %q to be refused, got: %v", id, err)
+		}
 	}
 
 	runAdd(t, rc, &AddCmd{Title: "Custom", ID: "MY-ID"})
@@ -310,24 +321,127 @@ func TestAddCmd_ReadOnly(t *testing.T) {
 	}
 }
 
+func TestAddCmd_WriteError(t *testing.T) {
+	dir := addTestDir(t)
+	rc, _ := newAddContext(t, dir, defaultConfig(), false)
+
+	if err := os.RemoveAll(filepath.Join(dir, "tasks")); err != nil {
+		t.Fatal(err)
+	}
+
+	err := (&AddCmd{Title: "New", Type: "Task", stdin: strings.NewReader("")}).Run(rc)
+	if want := "writing " + filepath.Join(dir, "tasks", "TK-007-new.md") + ": "; err == nil ||
+		!strings.HasPrefix(err.Error(), want) {
+		t.Errorf("err = %v, want it to start %q", err, want)
+	}
+}
+
 func TestAddCmd_Validation(t *testing.T) {
-	for name, a := range map[string]*AddCmd{
-		"empty title":      {Title: "  ", Type: "Task"},
-		"bad priority":     {Title: "x", Type: "Task", Priority: "urgent"},
-		"bad status":       {Title: "x", Type: "Task", Status: "bogus"},
-		"unknown dep":      {Title: "x", Type: "Task", Dep: []string{"NOPE"}},
-		"negative points":  {Title: "x", Type: "Task", Points: -1},
-		"prefix with path": {Title: "x", Prefix: "a/b-"},
+	for name, tt := range map[string]struct {
+		a    AddCmd
+		want string
+	}{
+		"empty title":  {AddCmd{Title: "  ", Type: "Task"}, "title must not be empty"},
+		"bad priority": {AddCmd{Title: "x", Type: "Task", Priority: "urgent"}, `invalid priority "urgent": must be Critical, High, Medium, or Low`},
+		"bad status": {
+			AddCmd{Title: "x", Type: "Task", Status: "bogus"}, `invalid status "bogus": must be one of done, complete, completed, closed, ` +
+				"in-progress, active, started, todo, draft, backlog, new",
+		},
+		"unknown dep":      {AddCmd{Title: "x", Type: "Task", Dep: []string{"NOPE"}}, `dependency "NOPE" not found`},
+		"negative points":  {AddCmd{Title: "x", Type: "Task", Points: -1}, "points must not be negative"},
+		"prefix with path": {AddCmd{Title: "x", Prefix: "a/b-"}, `invalid prefix "a/b-": it becomes part of the file name`},
+		"unreadable stdin": {
+			AddCmd{Title: "x", Type: "Task", stdin: iotest.ErrReader(errors.New("boom"))}, "reading body from stdin: boom",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := addTestDir(t)
 			rc, _ := newAddContext(t, dir, defaultConfig(), false)
-			a.stdin = strings.NewReader("")
 
-			if err := a.Run(rc); err == nil {
-				t.Error("expected an error")
+			if tt.a.stdin == nil {
+				tt.a.stdin = strings.NewReader("")
+			}
+
+			if err := tt.a.Run(rc); err == nil || err.Error() != tt.want {
+				t.Errorf("err = %v, want %s", err, tt.want)
 			}
 		})
+	}
+}
+
+// A device may never reach its end, so it is not read for the body.
+func TestPipedInput_NotADeviceOrClosedFile(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if pipedInput(f) {
+		t.Errorf("pipedInput(%s) = true, want false", os.DevNull)
+	}
+
+	_ = f.Close()
+
+	if pipedInput(f) {
+		t.Error("pipedInput(closed file) = true, want false")
+	}
+}
+
+func TestNextIDAndIDWidth(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		ids   []string
+		next  string
+		width int
+	}{
+		{"gap", []string{"TK-02", "TK-10"}, "TK-11", 2},
+		{"mixed widths", []string{"TK-00100", "TK-7"}, "TK-00101", 5},
+		{"grows past its width", []string{"TK-99"}, "TK-100", 2},
+		{"non-numeric tail", []string{"TK-007", "TK-00099x", "TK-"}, "TK-008", 3},
+		{"id without the prefix", []string{"TK-01", "12345"}, "TK-02", 2},
+		{"no ids of the prefix", []string{"ST-9"}, "TK-001", defaultSkippedIDWidth},
+		{"number too large to count", []string{"TK-99999999999999999999", "TK-5"}, "TK-6", 20},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			items := make([]*item.Item, 0, len(tt.ids))
+			for _, id := range tt.ids {
+				items = append(items, &item.Item{ID: id})
+			}
+
+			if got := nextID(items, "TK-"); got != tt.next {
+				t.Errorf("nextID = %s, want %s", got, tt.next)
+			}
+
+			if got := idWidth(items, "TK-"); got != tt.width {
+				t.Errorf("idWidth = %d, want %d", got, tt.width)
+			}
+		})
+	}
+}
+
+// A skipped folder may hold any id, whatever its name.
+func TestSkippedIDs_Folder(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "TK-009-old")
+	if err := os.Mkdir(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if taken, err := skippedIDs([]string{folder}, "TK-", 3); err == nil || !strings.Contains(err.Error(), folder) {
+		t.Errorf("skippedIDs = %v, %v, want an error naming the folder", taken, err)
+	}
+}
+
+func TestInferPrefix(t *testing.T) {
+	items := []*item.Item{
+		{ID: "NOTES", Type: "Task"}, {ID: "C-1", Type: "Task"}, {ID: "C-2", Type: "Task"},
+		{ID: "B-1", Type: "Task"}, {ID: "B-2", Type: "Task"}, {ID: "A-1", Type: "Task"},
+	}
+
+	// Repeated, as the counts are in a map, which Go walks in random order.
+	for range 20 {
+		if got, ok := inferPrefix(items, "task"); !ok || got != "B-" {
+			t.Fatalf("inferPrefix = %q, %v, want B-, the first of the two most used", got, ok)
+		}
 	}
 }
 
@@ -353,7 +467,7 @@ func TestAddCmd_JSON(t *testing.T) {
 	dir := addTestDir(t)
 	rc, buf := newAddContext(t, dir, defaultConfig(), true)
 
-	runAdd(t, rc, &AddCmd{Title: "Json", Type: "Task", Phase: "1", Body: ptr("b")})
+	runAdd(t, rc, &AddCmd{Title: "Json", Type: "Task", Phase: "1", Status: "in-progress", Body: ptr("b")})
 
 	var got addJSON
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
@@ -362,7 +476,7 @@ func TestAddCmd_JSON(t *testing.T) {
 
 	want := addJSON{
 		ID: "TK-007", Path: filepath.Join(dir, "tasks", "TK-007-json.md"), Title: "Json", Type: "Task",
-		Dependencies: []string{}, Status: "todo", Phase: "1", Body: "b\n",
+		Dependencies: []string{}, Status: "in-progress", Phase: "1", Body: "b\n",
 	}
 	if got.ID != want.ID || got.Path != want.Path || got.Status != want.Status || got.Phase != want.Phase ||
 		got.Body != want.Body || got.Dependencies == nil {
@@ -395,14 +509,15 @@ func TestAddCmd_AliasCollision(t *testing.T) {
 	rc, _ := newAddContext(t, dir, cfg, false)
 
 	err := (&AddCmd{Title: "x", Type: "Task", Phase: "1", stdin: strings.NewReader("")}).Run(rc)
-	if err == nil || !strings.Contains(err.Error(), "field_aliases") {
-		t.Errorf("expected a field_aliases error, got: %v", err)
+	if want := `cannot write status and phase: field_aliases map both to "status"`; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }
 
 func TestSlugify(t *testing.T) {
 	for in, want := range map[string]string{
 		"Fix: the  login bug!":    "fix-the-login-bug",
+		"(Fix) it":                "fix-it",
 		"Über naïve café":         "über-naïve-café",
 		"タスク 2":                   "タスク-2",
 		"---":                     "",
@@ -411,6 +526,10 @@ func TestSlugify(t *testing.T) {
 		if got := slugify(in); got != want {
 			t.Errorf("slugify(%q) = %q, want %q", in, got, want)
 		}
+	}
+
+	if got := fileName("TK-1", "???"); got != "TK-1.md" {
+		t.Errorf("fileName = %q, want TK-1.md", got)
 	}
 }
 

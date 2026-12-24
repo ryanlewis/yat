@@ -3,6 +3,9 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,10 +212,14 @@ func TestStartCmd_FieldAlias(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewRunContext: %v", err)
 			}
-			rc.Stdout = &bytes.Buffer{}
+			var out bytes.Buffer
+			rc.Stdout = &out
 
 			if err = (&StartCmd{ID: "A"}).Run(rc); err != nil {
 				t.Fatalf("Run: %v", err)
+			}
+			if out.String() != "Started A: \n" {
+				t.Errorf("output = %q, want one line for an item with no body", out.String())
 			}
 
 			data, err := os.ReadFile(filepath.Join(dir, "a.md"))
@@ -254,33 +261,69 @@ func TestStartCmd_FieldAliasStatusIsOtherFieldsAlias(t *testing.T) {
 	}
 }
 
-// When the only status key in a file holds another field, there is no status
-// to write: start must fail and leave the file alone.
-func TestStartCmd_StatusKeyHoldsOtherField(t *testing.T) {
-	dir := t.TempDir()
-	content := "---\nid: A\nstatus: High\n---\n"
-	writeItemFile(t, dir, "a.md", content)
+// When a file has no status key, or its status key holds another field, there
+// is no status to write: start and complete name the keys they looked for and
+// leave the file alone.
+func TestStartComplete_NoStatusKey(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		aliases map[string]string
+		field   string
+		want    string
+	}{
+		{name: "no aliases", want: "status"},
+		{name: "status aliased", aliases: map[string]string{"status": "state"}, want: "status or state"},
+		{name: "status key holds priority", aliases: map[string]string{"priority": "status"},
+			field: "status: High\n", want: "status"},
+		{name: "status aliased and its key holds priority",
+			aliases: map[string]string{"status": "state", "priority": "status"}, field: "status: High\n", want: "state"},
+	} {
+		for _, c := range []runner{&StartCmd{ID: "A"}, &CompleteCmd{ID: "A"}} {
+			t.Run(fmt.Sprintf("%s/%T", tt.name, c), func(t *testing.T) {
+				content := "---\nid: A\n" + tt.field + "---\n"
+				path := writeItemFile(t, t.TempDir(), "a.md", content)
 
-	cfg := &config.Config{FieldAliases: map[string]string{"priority": "status"}}
-	cfg.Defaults()
+				cfg := defaultConfig()
+				cfg.FieldAliases = tt.aliases
+				rc, _ := newAddContext(t, filepath.Dir(path), cfg, false)
 
-	rc, err := NewRunContext(dir, false, cfg)
-	if err != nil {
-		t.Fatalf("NewRunContext: %v", err)
+				want := "no " + tt.want + " field found in frontmatter of " + path
+				if err := c.Run(rc); err == nil || err.Error() != want {
+					t.Errorf("err = %v, want %s", err, want)
+				}
+
+				if got := readFile(t, path); got != content {
+					t.Errorf("file changed:\n%s", got)
+				}
+			})
+		}
 	}
-	rc.Stdout = &bytes.Buffer{}
+}
 
-	err = (&StartCmd{ID: "A"}).Run(rc)
-	if err == nil || !strings.Contains(err.Error(), "no status field found") {
-		t.Fatalf("err = %v, want no status field found", err)
-	}
+// When the item's file cannot be saved, start and complete report the error,
+// print nothing, and leave the item's status as it was.
+func TestStartComplete_SaveFails(t *testing.T) {
+	for _, c := range []runner{&StartCmd{ID: "A"}, &CompleteCmd{ID: "A"}} {
+		t.Run(fmt.Sprintf("%T", c), func(t *testing.T) {
+			path := writeItemFile(t, t.TempDir(), "a.md", "---\nid: A\nstatus: todo\n---\n")
+			rc, buf := newAddContext(t, filepath.Dir(path), defaultConfig(), false)
 
-	data, err := os.ReadFile(filepath.Join(dir, "a.md"))
-	if err != nil {
-		t.Fatalf("reading back: %v", err)
-	}
-	if string(data) != content {
-		t.Errorf("file changed:\n%s", data)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := c.Run(rc); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("err = %v, want the missing file", err)
+			}
+
+			if buf.Len() != 0 {
+				t.Errorf("output after a failed save: %q", buf)
+			}
+
+			if got := rc.Items[0].Status; got != item.StatusTodo {
+				t.Errorf("status = %s, want todo", got)
+			}
+		})
 	}
 }
 
