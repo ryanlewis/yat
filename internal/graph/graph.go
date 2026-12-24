@@ -50,7 +50,8 @@ func (g *Graph) DependenciesOf(id string) []string {
 	return out
 }
 
-// DependentsOf returns the IDs of items that depend on the given item.
+// DependentsOf returns the IDs of items that depend on the given item, in the
+// order the items were passed to Build.
 func (g *Graph) DependentsOf(id string) []string {
 	deps := g.reverse[id]
 	if deps == nil {
@@ -116,7 +117,8 @@ func WithPhaseOrder(phases []string) BuildOption {
 
 // Build constructs a dependency graph from a slice of items.
 // Defaults to checking for item.StatusDone; use WithIsDone to override.
-// Returns an error if any item references a dependency ID that does not exist.
+// Returns an error if any item references a dependency ID that does not exist,
+// naming the first such item in the order given.
 func Build(items []*item.Item, opts ...BuildOption) (*Graph, error) {
 	g := &Graph{
 		items:   make(map[string]*item.Item, len(items)),
@@ -129,13 +131,19 @@ func Build(items []*item.Item, opts ...BuildOption) (*Graph, error) {
 		opt(g)
 	}
 
+	ids := make([]string, 0, len(items)) // each ID once, in input order
+
 	for _, i := range items {
+		if _, seen := g.items[i.ID]; !seen {
+			ids = append(ids, i.ID)
+		}
+
 		g.items[i.ID] = i
 		g.forward[i.ID] = uniqueDeps(i.Dependencies)
 	}
 
-	for id, deps := range g.forward {
-		for _, dep := range deps {
+	for _, id := range ids {
+		for _, dep := range g.forward[id] {
 			if _, ok := g.items[dep]; !ok {
 				return nil, fmt.Errorf("item %s has %w %q", id, ErrUnknownDependency, dep)
 			}
