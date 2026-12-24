@@ -42,7 +42,7 @@ func (n *NextCmd) Run(rc *RunContext) error {
 			Points:   item.Points,
 			Phase:    item.Phase,
 			FilePath: item.FilePath,
-			Extra:    item.Extra,
+			Extra:    extraJSON(item.Extra),
 			Body:     item.Body,
 		})
 	}

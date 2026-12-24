@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -202,6 +204,72 @@ func (rc *RunContext) writeJSON(v any) error {
 	enc.SetIndent("", "  ")
 
 	return enc.Encode(v)
+}
+
+// extraJSON returns a copy of extra that encoding/json can write: numbers that
+// are not finite and mapping keys it refuses become strings, and every other
+// value is kept as it is.
+func extraJSON(extra map[string]any) map[string]any {
+	out := make(map[string]any, len(extra))
+	for k, v := range extra {
+		out[k] = jsonValue(v)
+	}
+
+	return out
+}
+
+// jsonValue is extraJSON for one value from a YAML file.
+func jsonValue(v any) any {
+	switch v := v.(type) {
+	case float64:
+		return finiteOrText(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = jsonValue(e)
+		}
+
+		return out
+	case map[string]any:
+		return extraJSON(v)
+	case map[any]any:
+		out := make(map[any]any, len(v))
+		for k, e := range v {
+			out[jsonKey(k)] = jsonValue(e)
+		}
+
+		return out
+	default:
+		return v
+	}
+}
+
+// jsonKey returns k, or its text when encoding/json refuses it as a key.
+func jsonKey(k any) any {
+	switch k := k.(type) {
+	case nil:
+		return "null"
+	case float64:
+		return fmt.Sprint(finiteOrText(k))
+	case bool:
+		return strconv.FormatBool(k)
+	default:
+		return k
+	}
+}
+
+// finiteOrText returns f, or the way YAML spells it when it is not finite.
+func finiteOrText(f float64) any {
+	switch {
+	case math.IsNaN(f):
+		return ".nan"
+	case math.IsInf(f, 1):
+		return ".inf"
+	case math.IsInf(f, -1):
+		return "-.inf"
+	default:
+		return f
+	}
 }
 
 func formatExtra(extra map[string]interface{}) string {
