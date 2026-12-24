@@ -181,12 +181,17 @@ Up next (ready):
 			rc, buf := newTestContext(t, tt.items, tt.json)
 			rc.Dir = tt.dir
 
-			if err := tt.cmd.Run(rc); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
+			// Repeated, as some output comes from maps, which Go walks in random order.
+			for range 100 {
+				buf.Reset()
 
-			if got := buf.String(); got != tt.want {
-				t.Errorf("output:\n%s\nwant:\n%s", got, tt.want)
+				if err := tt.cmd.Run(rc); err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+
+				if got := buf.String(); got != tt.want {
+					t.Fatalf("output:\n%s\nwant:\n%s", got, tt.want)
+				}
 			}
 		})
 	}
