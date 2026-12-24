@@ -12,16 +12,17 @@ import (
 // column or blank line changes some command's text.
 func outputItems() []*item.Item {
 	return []*item.Item{
-		{ID: "TK-2", Title: "Write the parser", Type: "Task", Priority: item.PriorityLow, Status: item.StatusInProgress,
-			Points: 3, Phase: "beta", Dependencies: []string{"TK-1", "TK-3"}, FilePath: "spec/tk-2.md",
+		{ID: "TK-10", Title: "Fix login", Type: "Bug", Priority: item.PriorityLow, Status: item.StatusInProgress,
+			Points: 2, Phase: "alpha", FilePath: "spec/tk-10.md"},
+		{ID: "TK-2", Title: "Write the parser", Type: "Task", Priority: item.PriorityHigh, Status: item.StatusInProgress,
+			Points: 3, Phase: "beta", Dependencies: []string{"TK-1"}, FilePath: "spec/tk-2.md",
 			Extra: map[string]interface{}{"owner": "sam", "epic": "io"}, Body: "Parse each file.\n"},
-		{ID: "TK-10", Title: "Fix login", Type: "Bug", Priority: item.PriorityHigh, Status: item.StatusInProgress,
-			Points: 2, Phase: "alpha"},
 		{ID: "TK-3", Title: "Set up CI", Type: "Task", Priority: item.PriorityHigh, Status: item.StatusDone,
 			Points: 1, Phase: "alpha"},
 		{ID: "TK-1", Title: "Pick a format", Type: "Spike", Priority: item.PriorityHigh, Status: item.StatusDone,
 			Points: 2, Phase: "alpha"},
-		{ID: "DOC-1", Title: "Docs", Type: "Task", Status: item.StatusTodo, Points: 1, FilePath: "spec/doc-1.md"},
+		{ID: "DOC-1", Title: "Docs", Type: "Task", Status: item.StatusTodo, Points: 1, FilePath: "spec/doc-1.md",
+			Body: "Write them.\n"},
 		{ID: "TK-4", Title: "Load files", Type: "Story", Priority: item.PriorityCritical, Status: item.StatusTodo,
 			Points: 5, Phase: "beta", Dependencies: []string{"TK-1"}},
 		{ID: "TK-5", Title: "Ship", Type: "Task", Priority: item.PriorityMedium, Status: item.StatusTodo,
@@ -95,28 +96,31 @@ Ready now: B-1
 Deepest layer: 0 (A-0, A-1, A-2, A-3, A-4, A-5, A-6, A-7, A-8, A-9, B-1)
 `},
 		{name: "show", cmd: &ShowCmd{ID: "TK-2"}, items: outputItems(), want: `TK-2: Write the parser
-Priority: Low  |  Type: Task  |  Points: 3  |  Phase: beta  |  in-progress
+Priority: High  |  Type: Task  |  Points: 3  |  Phase: beta  |  in-progress
 epic: io  |  owner: sam
-Dependencies: TK-1 TK-3
+Dependencies: TK-1
 File: spec/tk-2.md
 
 Parse each file.
 `},
-		{name: "show an item with only the basic fields", cmd: &ShowCmd{ID: "DOC-1"}, items: outputItems(), want: `DOC-1: Docs
-Priority:   |  Type: Task  |  Points: 1  |  Phase:   |  todo
-File: spec/doc-1.md
+		{name: "show with no dependencies, extra fields or body", cmd: &ShowCmd{ID: "TK-10"}, items: outputItems(),
+			want: `TK-10: Fix login
+Priority: Low  |  Type: Bug  |  Points: 2  |  Phase: alpha  |  in-progress
+File: spec/tk-10.md
 `},
 		{name: "next", cmd: &NextCmd{}, items: outputItems(), want: `DOC-1: Docs
 Priority:   |  Type: Task  |  Points: 1  |  Phase: ` + `
 File: spec/doc-1.md
+
+Write them.
 `},
 		{name: "ready", cmd: &ReadyCmd{}, items: outputItems(), want: `READY
   DOC-1            Task   Docs
   TK-4   Critical  Story  Load files
 `},
 		{name: "list", cmd: &ListCmd{}, items: outputItems(), want: `ACTIVE
-  TK-10  High  Bug   Fix login
-  TK-2   Low   Task  Write the parser
+  TK-2   High  Task  Write the parser
+  TK-10  Low   Bug   Fix login
 
 READY
   TK-4   Critical  Story  Load files
@@ -137,7 +141,7 @@ Layer 0
   ▶️ DOC-1
   ✅ TK-1   → TK-2, TK-4
   🔄 TK-10
-  ✅ TK-3   → TK-2
+  ✅ TK-3
 
 Layer 1
   🔄 TK-2   → TK-11
@@ -151,8 +155,8 @@ Layer 2
 			want: `yat · spec/ · 8 items (2 in progress, 2 ready, 2 blocked, 2 done)
 
 In progress:
-  TK-10  Fix login         [High]
-  TK-2   Write the parser  [Low]
+  TK-2   Write the parser  [High]
+  TK-10  Fix login         [Low]
 
 Up next (ready):
   DOC-1  Docs

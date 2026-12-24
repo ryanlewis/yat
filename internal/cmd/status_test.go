@@ -86,6 +86,7 @@ func TestPluralizeType(t *testing.T) {
 	}{
 		{"Task", "tasks"},
 		{"Story", "stories"},
+		{"Frenzy", "frenzies"},
 		{"Spike", "spikes"},
 		{"Fix", "fixes"},
 		{"Bus", "buses"},

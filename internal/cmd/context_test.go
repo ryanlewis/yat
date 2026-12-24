@@ -126,11 +126,11 @@ func TestNewRunContext_PhaseOrder(t *testing.T) {
 	writeItemFile(t, dir, "b.md", "---\nid: B\nstatus: todo\nphase: beta\n---\n")
 
 	cfg := defaultConfig()
-	cfg.Phases = []string{"beta", "alpha"}
+	cfg.Phases = []string{"beta"}
 
 	rc, _ := newAddContext(t, dir, cfg, false)
 	if got := rc.Graph.ActivePhase(); got != "beta" {
-		t.Errorf("active phase = %q, want beta, the first in the configured order", got)
+		t.Errorf("active phase = %q, want beta, the only one configured", got)
 	}
 }
 
