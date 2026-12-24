@@ -45,7 +45,7 @@ func (s *ShowCmd) Run(rc *RunContext) error {
 			Status:       string(item.Status),
 			Phase:        item.Phase,
 			FilePath:     item.FilePath,
-			Extra:        item.Extra,
+			Extra:        extraJSON(item.Extra),
 			Body:         item.Body,
 		})
 	}
