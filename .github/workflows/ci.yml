@@ -56,6 +56,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # The default key hashes go.mod alone, so both jobs would share it. Lint
+          # finishes first and saves it, without this job's race, coverage and
+          # govulncheck builds. This file also pins the govulncheck version.
+          cache-dependency-path: |
+            go.mod
+            .github/workflows/ci.yml
       - run: make test
 
       # Renovate runs gomodTidy on Go bumps; this proves the result.
