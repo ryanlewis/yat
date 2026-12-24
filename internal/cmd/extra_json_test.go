@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,7 @@ func TestExtraJSON(t *testing.T) {
 		{"[[], {}, ~, 1.0, 1e300, 18446744073709551615]", `[[],{},null,1,1e+300,18446744073709551615]`},
 		{`"<a>&"`, `"\u003ca\u003e\u0026"`},
 		{`".nan"`, `".nan"`},
+		{`{0x1: a, "1": b}`, `{"1":"a","1":"b"}`},
 	}
 
 	for _, tt := range tests {
@@ -61,6 +63,36 @@ func TestExtraJSON(t *testing.T) {
 
 				if after := fmt.Sprintf("%#v", rc.Items[0].Extra); after != before {
 					t.Errorf("the item's extra fields changed from %s to %s", before, after)
+				}
+			})
+		}
+	}
+}
+
+// Two keys that would print under one name fail the command, as one of the
+// values would be lost.
+func TestExtraJSON_KeysThatShareAName(t *testing.T) {
+	for _, yaml := range []string{
+		`{1.50: a, "1.5": b}`,
+		`{~: a, "null": b}`,
+		`{True: a, "true": b}`,
+		`{.nan: a, .NaN: b}`,
+		`{.inf: a, ".inf": b}`,
+		`{1: a, 1.0: b}`,
+		`[{a: {1: a, 1.0: b}}]`,
+	} {
+		for _, c := range []interface{ Run(*RunContext) error }{&ShowCmd{ID: "A"}, &NextCmd{}} {
+			t.Run(fmt.Sprintf("%T %s", c, yaml), func(t *testing.T) {
+				dir := t.TempDir()
+				writeItemFile(t, dir, "a.md", "---\nid: A\nx: "+yaml+"\n---\n")
+				rc, buf := newAddContext(t, dir, defaultConfig(), true)
+
+				if err := c.Run(rc); err == nil || !strings.Contains(err.Error(), "json: unsupported value") {
+					t.Errorf("err = %v, want an unsupported value error", err)
+				}
+
+				if buf.Len() > 0 {
+					t.Errorf("printed %s", buf)
 				}
 			})
 		}
