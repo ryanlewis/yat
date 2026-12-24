@@ -234,16 +234,38 @@ var canonicalFields = map[string]bool{
 	"points": true, "dependencies": true, "status": true, "phase": true,
 }
 
-// Defaults populates StatusGroups with the built-in defaults when the config
-// omits the statuses key entirely.
+// Defaults fills each status group the config omits, or leaves empty, with that
+// group's built-in defaults. Groups the config sets are kept as written.
 func (c *Config) Defaults() {
-	if c.Statuses.IsEmpty() {
-		c.Statuses = StatusGroups{
-			Done:    []string{"done", "complete", "completed", "closed"},
-			Active:  []string{"in-progress", "active", "started"},
-			Initial: []string{"todo", "draft", "backlog", "new"},
+	used := c.Statuses.AllValid()
+
+	c.Statuses = StatusGroups{
+		Done:    groupOrDefaults(c.Statuses.Done, used, "done", "complete", "completed", "closed"),
+		Active:  groupOrDefaults(c.Statuses.Active, used, "in-progress", "active", "started"),
+		Initial: groupOrDefaults(c.Statuses.Initial, used, "todo", "draft", "backlog", "new"),
+	}
+}
+
+// groupOrDefaults returns group, or the defaults not in used if group is empty.
+// If used holds every default it returns them all, so Validate reports the clash
+// and the group is never empty.
+func groupOrDefaults(group, used []string, defaults ...string) []string {
+	if len(group) > 0 {
+		return group
+	}
+
+	free := make([]string, 0, len(defaults))
+	for _, s := range defaults {
+		if !containsStatus(used, s) {
+			free = append(free, s)
 		}
 	}
+
+	if len(free) == 0 {
+		return defaults
+	}
+
+	return free
 }
 
 // Validate checks that the config is self-consistent.

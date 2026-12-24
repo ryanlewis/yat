@@ -201,6 +201,8 @@ statuses:
 
 The first entry in each group is the default for transitions (`yat start` uses the first `active` status, `yat complete` uses the first `done` status).
 
+A group you omit or leave empty keeps its default values, minus any you used in another group.
+
 ### Field aliases
 
 If your frontmatter uses different field names, map them to the canonical names:
