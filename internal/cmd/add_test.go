@@ -159,10 +159,10 @@ func TestAddCmd_SkippedFiles(t *testing.T) {
 				"make them readable or pass --id",
 		},
 		{
-			name:    "a skipped file names an id of another prefix",
-			skipped: []string{"BUG-009.md"},
+			name:    "a skipped file numbered without the prefix",
+			skipped: []string{"009.md"},
 			a:       AddCmd{Title: "New", Prefix: "TK-"},
-			wantErr: "may hold the next TK- id: <dir>/tasks/BUG-009.md;",
+			wantErr: "may hold the next TK- id: <dir>/tasks/009.md;",
 		},
 		{
 			name:   "a readable file whose frontmatter is not a mapping does not block",

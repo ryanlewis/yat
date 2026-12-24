@@ -293,7 +293,7 @@ func TestInitCmd_Errors(t *testing.T) {
 			if err := os.Symlink("nowhere", filepath.Join(dir, ".yat.yaml")); err != nil {
 				t.Skipf("symlink: %v", err)
 			}
-		}, "spec", "writing .yat.yaml: "},
+		}, "spec", "writing .yat.yaml: open .yat.yaml: "},
 		{"agent file is a folder", func(t *testing.T, dir string) { mkdirs(t, dir, "CLAUDE.md") },
 			"spec", "opening CLAUDE.md: "},
 	} {

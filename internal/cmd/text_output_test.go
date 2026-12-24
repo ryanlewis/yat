@@ -24,10 +24,10 @@ func outputItems() []*item.Item {
 		{ID: "DOC-1", Title: "Docs", Type: "Task", Status: item.StatusTodo, Points: 1, FilePath: "spec/doc-1.md"},
 		{ID: "TK-4", Title: "Load files", Type: "Story", Priority: item.PriorityCritical, Status: item.StatusTodo,
 			Points: 5, Phase: "beta", Dependencies: []string{"TK-1"}},
-		{ID: "TK-11", Title: "Draw the graph", Type: "Story", Priority: item.PriorityMedium, Status: item.StatusTodo,
-			Points: 8, Phase: "beta", Dependencies: []string{"TK-2", "TK-4"}},
 		{ID: "TK-5", Title: "Ship", Type: "Task", Priority: item.PriorityMedium, Status: item.StatusTodo,
 			Phase: "beta", Dependencies: []string{"TK-4"}},
+		{ID: "TK-11", Title: "Draw the graph", Type: "Story", Priority: item.PriorityMedium, Status: item.StatusTodo,
+			Points: 8, Phase: "beta", Dependencies: []string{"TK-2", "TK-4"}},
 	}
 }
 
