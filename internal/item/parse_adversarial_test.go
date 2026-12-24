@@ -434,6 +434,11 @@ func TestParse_DependenciesEdgeCases(t *testing.T) {
 			input:    "---\nid: TK-001\ndependencies: [A, B, A, B, A]\nstatus: todo\n---\n",
 			wantDeps: []string{"A", "B"}, // first occurrence kept, in order
 		},
+		{
+			name:     "the same dependency twice",
+			input:    "---\nid: TK-001\ndependencies: [A, A]\nstatus: todo\n---\n",
+			wantDeps: []string{"A"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -593,7 +598,7 @@ func TestLoadAll_EmptyDir(t *testing.T) {
 
 func TestLoadAll_NonMDFilesIgnored(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "readme.txt"), []byte("not markdown"), 0o644)
+	os.WriteFile(filepath.Join(dir, "readme.txt"), []byte("---\nid: TK-002\nstatus: todo\n---\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "data.json"), []byte("{}"), 0o644)
 	os.WriteFile(filepath.Join(dir, "item.md"), []byte("---\nid: TK-001\nstatus: todo\n---\n"), 0o644)
 

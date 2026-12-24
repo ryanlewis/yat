@@ -86,6 +86,16 @@ func TestKeepOwner(t *testing.T) {
 			want: func(st syscall.Stat_t) [][2]int { return [][2]int{{int(st.Uid), int(st.Gid)}} },
 		},
 		{
+			name: "same group",
+			du:   1,
+			want: func(st syscall.Stat_t) [][2]int { return [][2]int{{int(st.Uid), int(st.Gid)}} },
+		},
+		{
+			name: "same user",
+			dg:   1,
+			want: func(st syscall.Stat_t) [][2]int { return [][2]int{{int(st.Uid), int(st.Gid)}} },
+		},
+		{
 			name:  "chown refused keeps the group",
 			du:    1,
 			dg:    1,
@@ -129,5 +139,18 @@ func TestKeepOwner(t *testing.T) {
 				t.Errorf("chown calls = %v, want %v", *calls, want)
 			}
 		})
+	}
+}
+
+func TestWriteAndClose_KeepsOwner(t *testing.T) {
+	calls := recordChown(t, nil)
+	f, orig := ownerFixture(t, 1, 1)
+
+	if err := writeAndClose(f, []byte("new"), orig); err != nil {
+		t.Fatalf("writeAndClose: %v", err)
+	}
+
+	if len(*calls) != 1 {
+		t.Errorf("chown calls = %v, want one", *calls)
 	}
 }

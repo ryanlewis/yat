@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -288,5 +289,78 @@ func TestWriteFileAtomic_InPlaceResizes(t *testing.T) {
 				t.Errorf("contents = %q, want %q", got, tc.next)
 			}
 		})
+	}
+}
+
+// An error opening or writing the item in place is returned, not lost.
+func TestWriteFileAtomic_InPlaceErrorReturned(t *testing.T) {
+	tests := []struct {
+		name string
+		open func(name string, flag int, perm fs.FileMode) (*os.File, error)
+		want string
+	}{
+		{
+			name: "open",
+			open: func(name string, _ int, _ fs.FileMode) (*os.File, error) {
+				return nil, &fs.PathError{Op: "open", Path: name, Err: syscall.EROFS}
+			},
+			want: "open ",
+		},
+		{
+			name: "write",
+			// Read-only, so the write fails but closing the file does not.
+			open: func(name string, _ int, _ fs.FileMode) (*os.File, error) { return os.Open(name) },
+			want: "write ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			failCreateTemp(t, syscall.EACCES)
+
+			orig := openInPlace
+			openInPlace = tt.open
+
+			t.Cleanup(func() { openInPlace = orig })
+
+			path, _ := writeSeamFixture(t)
+
+			if err := writeFileAtomic(path, []byte(seamNew)); err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("err = %v, want an error starting %q", err, tt.want)
+			}
+
+			if got := readMutateFile(t, path); got != seamOld {
+				t.Errorf("contents = %q, want the old contents", got)
+			}
+		})
+	}
+}
+
+func TestWriteOver_Errors(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("relies on Linux taking writes to /dev/null but not fsync")
+	}
+
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+
+	if err = writeOver(null, []byte(seamNew)); err == nil || !strings.HasPrefix(err.Error(), "sync ") {
+		t.Errorf("err = %v, want a sync error", err)
+	}
+
+	path, _ := writeSeamFixture(t)
+
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	// Writing nothing to a read-only file works, but truncating it does not.
+	if err := writeOver(f, nil); err == nil || !strings.HasPrefix(err.Error(), "truncate ") {
+		t.Errorf("err = %v, want a truncate error", err)
 	}
 }

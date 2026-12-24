@@ -1,6 +1,8 @@
 package item
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,8 +64,8 @@ func TestSetStatus_ReadOnlyFile(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(path, 0o644) })
 
 	err := SetStatus(path, StatusDone)
-	if err == nil {
-		t.Fatal("expected error for read-only file")
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("err = %v, want fs.ErrPermission", err)
 	}
 }
 
@@ -324,6 +326,11 @@ func TestSetStatus_PreservesSurroundingBytes(t *testing.T) {
 			name:  "status value on the next line",
 			input: "---\nid: TK-001\nstatus:\n  todo\ntitle: Alpha\n---\n",
 			want:  "---\nid: TK-001\nstatus: in-progress\ntitle: Alpha\n---\n",
+		},
+		{
+			name:  "key that starts with status: is another key",
+			input: "---\nid: TK-001\nstatus:note: x\nstatus: todo\n---\n",
+			want:  "---\nid: TK-001\nstatus:note: x\nstatus: in-progress\n---\n",
 		},
 	}
 

@@ -165,6 +165,7 @@ func TestSetStatusWithOptions_RefusesNodeValueForms(t *testing.T) {
 		{name: "folded value", fm: "? status\n: >\n  todo\n"},
 		{name: "flow mapping, value then key", fm: "{\"st\\x61tus\": todo, id: A}\n"},
 		{name: "flow mapping, empty value at end", fm: "{\"st\\x61tus\":}\n"},
+		{name: "explicit key with no value, then a blank line", fm: "id: A\n? status\n\n"},
 		{name: "flow mapping, empty value before comma", fm: "{\"st\\x61tus\":, id: A}\n"},
 	}
 
