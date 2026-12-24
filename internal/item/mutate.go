@@ -19,10 +19,6 @@ import (
 type MutateOptions struct {
 	// FieldName is the frontmatter key to rewrite (defaults to "status").
 	FieldName string
-	// Alias is another key the status may be stored under (from field_aliases).
-	// The file's own key is rewritten: FieldName when present, as parse reads it
-	// first, else Alias.
-	Alias string
 	// ValidStatuses, when non-nil, replaces the built-in Status.Valid() check.
 	ValidStatuses StatusSet
 }
@@ -59,7 +55,7 @@ func SetStatusWithOptions(path string, newStatus Status, opts MutateOptions) err
 
 	fm := data[fmStart:fmEnd]
 
-	updatedFM, err := rewriteStatus(fm, fieldName, opts.Alias, newStatus, path)
+	updatedFM, err := rewriteStatus(fm, fieldName, newStatus, path)
 	if err != nil {
 		return err
 	}
@@ -109,41 +105,6 @@ func readItemFile(path string) (target string, data []byte, err error) {
 	return target, data, nil
 }
 
-// rewriteStatus returns fm with the status set to newStatus under the key it is
-// stored under: fieldName when present, as parse reads it first, else alias.
-func rewriteStatus(fm []byte, fieldName, alias string, newStatus Status, path string) ([]byte, error) {
-	keys := []string{fieldName}
-	if alias != "" && alias != fieldName {
-		keys = append(keys, alias)
-	}
-
-	// Without the parsed keys there is no telling the status key's line from a
-	// line inside another key's quoted value.
-	mapping := topLevelMapping(fm)
-	if mapping == nil {
-		return nil, fmt.Errorf("cannot update %s in %s: frontmatter is not a valid YAML mapping", fieldName, path)
-	}
-
-	offsets := keyOffsets(fm, mapping.Content)
-
-	for _, key := range keys {
-		out, found, err := rewriteKey(fm, mapping, offsets, key, newStatus, path)
-		if err != nil {
-			return nil, err
-		}
-
-		if found {
-			return out, nil
-		}
-	}
-
-	if len(keys) == 1 {
-		return nil, fmt.Errorf("no %s field found in frontmatter of %s", fieldName, path)
-	}
-
-	return nil, fmt.Errorf("no %s or %s field found in frontmatter of %s", fieldName, alias, path)
-}
-
 // keyOffsets returns the byte offset in fm of each key in pairs, in turn, or
 // -1 where it has none.
 func keyOffsets(fm []byte, pairs []*yaml.Node) []int {
@@ -172,16 +133,20 @@ func keyOffsets(fm []byte, pairs []*yaml.Node) []int {
 	return offsets
 }
 
-// rewriteKey returns fm with the status stored under key set to newStatus, and
-// reports whether fm has that key at all. mapping is the mapping fm holds, and
-// offsets holds the offset of each of its keys, as keyOffsets returns them.
+// rewriteStatus returns fm with the status stored under key set to newStatus.
 //
 // Both ways to rewrite the status work on text, so what they return is used only
 // if it reads back with the new status and nothing else changed.
-func rewriteKey(fm []byte, mapping *yaml.Node, offsets []int, key string, newStatus Status, path string) (
-	updated []byte, found bool, err error,
-) {
+func rewriteStatus(fm []byte, key string, newStatus Status, path string) ([]byte, error) {
+	// Without the parsed keys there is no telling the status key's line from a
+	// line inside another key's quoted value.
+	mapping := topLevelMapping(fm)
+	if mapping == nil {
+		return nil, fmt.Errorf("cannot update %s in %s: frontmatter is not a valid YAML mapping", key, path)
+	}
+
 	pairs := mapping.Content
+	offsets := keyOffsets(fm, pairs)
 	re := statusFieldRe(key)
 	var matches [][]int
 
@@ -198,16 +163,16 @@ func rewriteKey(fm []byte, mapping *yaml.Node, offsets []int, key string, newSta
 	}
 
 	if first < 0 {
-		return nil, false, nil
+		return nil, fmt.Errorf("no %s field found in frontmatter of %s", key, path)
 	}
 
 	if len(matches) > 0 {
 		if out := replaceMatches(fm, matches, newStatus); onlyStatusChanged(pairs, out, key, newStatus) {
-			return out, true, nil
+			return out, nil
 		}
 
 		if mapping.Style&yaml.FlowStyle == 0 {
-			return nil, true, fmt.Errorf("cannot update %s in %s: its value is not a one-line scalar; edit it by hand",
+			return nil, fmt.Errorf("cannot update %s in %s: its value is not a one-line scalar; edit it by hand",
 				key, path)
 		}
 	}
@@ -218,11 +183,11 @@ func rewriteKey(fm []byte, mapping *yaml.Node, offsets []int, key string, newSta
 	if pairs[first].Kind == yaml.ScalarNode {
 		out, ok := replaceNodeValue(fm, pairs[first+1], newStatus)
 		if ok && onlyStatusChanged(pairs, out, key, newStatus) {
-			return out, true, nil
+			return out, nil
 		}
 	}
 
-	return nil, true, fmt.Errorf("cannot update %s in %s: status key form not supported for writing; "+
+	return nil, fmt.Errorf("cannot update %s in %s: status key form not supported for writing; "+
 		"use a plain %s: key", key, path, key)
 }
 

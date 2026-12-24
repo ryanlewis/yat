@@ -218,18 +218,19 @@ status: pending
 	}
 }
 
-func TestSetStatusWithOptions_Alias(t *testing.T) {
+func TestSetStatusWithOptions_FieldName(t *testing.T) {
 	tests := []struct {
 		name    string
+		field   string
 		fm      string
 		want    string
 		wantErr string
 	}{
-		{name: "canonical only", fm: "id: A\nstatus: todo\n", want: "id: A\nstatus: done\n"},
-		{name: "alias only", fm: "id: A\nstate: todo\n", want: "id: A\nstate: done\n"},
-		// parse reads status first when both are present, so that is the key written.
-		{name: "both", fm: "id: A\nstate: todo\nstatus: todo\n", want: "id: A\nstate: todo\nstatus: done\n"},
-		{name: "neither", fm: "id: A\n", wantErr: "no status or state field found"},
+		{name: "canonical only", field: "status", fm: "id: A\nstatus: todo\n", want: "id: A\nstatus: done\n"},
+		{name: "alias only", field: "state", fm: "id: A\nstate: todo\n", want: "id: A\nstate: done\n"},
+		// parse reads status first when both are present, so that is the key passed.
+		{name: "both", field: "status", fm: "id: A\nstate: todo\nstatus: todo\n", want: "id: A\nstate: todo\nstatus: done\n"},
+		{name: "neither", field: "state", fm: "id: A\n", wantErr: "no state field found"},
 	}
 
 	for _, tt := range tests {
@@ -239,7 +240,7 @@ func TestSetStatusWithOptions_Alias(t *testing.T) {
 				t.Fatalf("writing test file: %v", err)
 			}
 
-			err := SetStatusWithOptions(path, StatusDone, MutateOptions{FieldName: "status", Alias: "state"})
+			err := SetStatusWithOptions(path, StatusDone, MutateOptions{FieldName: tt.field})
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("err = %v, want %q", err, tt.wantErr)

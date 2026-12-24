@@ -79,7 +79,7 @@ func TestSetStatusWithOptions_AliasLeavesLineInsideQuotedValue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := SetStatusWithOptions(path, StatusDone, MutateOptions{FieldName: "status", Alias: "state"}); err != nil {
+	if err := SetStatusWithOptions(path, StatusDone, MutateOptions{FieldName: "state"}); err != nil {
 		t.Fatalf("SetStatusWithOptions: %v", err)
 	}
 
