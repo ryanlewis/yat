@@ -211,7 +211,7 @@ func tryLoadFromDir(dir string) (Config, string, error) {
 		}
 
 		var cfg Config
-		if err := yaml.Unmarshal(data, &cfg); err != nil {
+		if err := unmarshalConfig(data, &cfg); err != nil {
 			return Config{}, "", fmt.Errorf("parsing config %s: %w", path, err)
 		}
 
@@ -226,6 +226,18 @@ func tryLoadFromDir(dir string) (Config, string, error) {
 	}
 
 	return Config{}, "", nil
+}
+
+// unmarshalConfig decodes data into cfg, and returns a panic from yaml.v3 as an
+// error: it panics on a list or mapping used as a key next to a merge key (<<).
+func unmarshalConfig(data []byte, cfg *Config) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("yaml: %v (is a list or mapping used as a key?)", r)
+		}
+	}()
+
+	return yaml.Unmarshal(data, cfg)
 }
 
 // canonicalFields is the set of field names that can appear as alias keys.
