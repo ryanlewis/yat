@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -200,8 +199,6 @@ func TestParseWithOptions_FrontmatterErrors(t *testing.T) {
 		{"ignored, in a list", "- yat: ignore\n", notMapping},
 	}
 
-	line := regexp.MustCompile(`line \d+`)
-
 	for _, tt := range tests {
 		for _, aliases := range []map[string]string{nil, {"state": "status"}} {
 			t.Run(fmt.Sprintf("%s, %d aliases", tt.name, len(aliases)), func(t *testing.T) {
@@ -231,18 +228,22 @@ func TestParseWithOptions_FrontmatterErrors(t *testing.T) {
 					t.Errorf("errors.As(%v, *yaml.TypeError) = %v", err, typeErr != nil)
 				}
 
-				got, want := err.Error(), tt.want
-				if aliases != nil && typeErr != nil {
-					// With aliases these line numbers count from the re-marshaled
-					// frontmatter, not the file, so they are left out.
-					got, want = line.ReplaceAllString(got, "line N"), line.ReplaceAllString(want, "line N")
-				}
-
-				if got != want {
-					t.Errorf("err = %q, want %q", got, want)
+				if err.Error() != tt.want {
+					t.Errorf("err = %q, want %q", err, tt.want)
 				}
 			})
 		}
+	}
+}
+
+func TestParseWithOptions_RenamedKeyKeepsItsLine(t *testing.T) {
+	opts := ParseOptions{Aliases: map[string]string{"state": "status"}}
+	want := "parsing frontmatter in a.md: yaml: unmarshal errors:\n" +
+		`  line 5: mapping key "status" already defined at line 4`
+
+	_, err := ParseWithOptions([]byte("---\nid: A\nx: &s state\n*s : todo\nstate: done\n---\n"), "a.md", opts)
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
 	}
 }
 

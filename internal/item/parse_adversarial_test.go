@@ -868,9 +868,9 @@ func TestParse_UTF8BOM(t *testing.T) {
 }
 
 func TestParseWithOptions_AliasesKeepScalarText(t *testing.T) {
-	// With aliases set, frontmatter is re-marshaled before decoding. Values must
-	// keep their source text: 007 is not 7, and 1.10 is not 1.1.
-	input := "---\nid: 007\nstage: todo\nphase: 1.10\ndependencies: [0x1F]\n---\n"
+	// Renaming the alias keys must leave the values' source text alone: 007 is not
+	// 7, and 1.10 is not 1.1.
+	input := "---\nid: 007\nstage: todo\nphase: 1.10\ndependencies: [0x1F]\ntitle: >-\n  a\n\n  b\n    c\n---\n"
 	opts := ParseOptions{Aliases: map[string]string{"stage": "status"}}
 
 	it, err := ParseWithOptions([]byte(input), "test.md", opts)
@@ -891,6 +891,9 @@ func TestParseWithOptions_AliasesKeepScalarText(t *testing.T) {
 	}
 	if it.Status != StatusTodo {
 		t.Errorf("Status = %q, want todo", it.Status)
+	}
+	if want := "a\nb\n  c"; it.Title != want {
+		t.Errorf("Title = %q, want %q", it.Title, want)
 	}
 }
 
