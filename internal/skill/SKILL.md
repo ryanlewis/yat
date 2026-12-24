@@ -8,7 +8,7 @@ yat is a CLI issue tracker. Items (stories, tasks, spikes) are Markdown files wi
 - **Writes change item files in place**: `yat start <id>` and `yat complete <id>` rewrite the item's `status` field and keep the rest of the file as it was.
 - **`yat add "<title>"` creates a new item file** and never overwrites one. Run it when asked to record new work.
 - **Read-only projects**: when `.yat.yaml` has `readonly: true`, `add`, `start` and `complete` fail with `project is read-only (readonly: true in .yat.yaml)`. This is expected, not a fault. Do the work the item describes and skip the status update. Do not edit the config or the item's frontmatter to get around it.
-- `yat init` creates `.yat.yaml`, an items directory and an example item, and can append a short pointer to this skill to `CLAUDE.md` / `AGENTS.md` (a file that already has a `## yat (issue tracker)` section is skipped and listed under `skipped_agent_files` in `--json`). Run it only when asked.
+- `yat init` creates `.yat.yaml`, an items directory if there is none and an example item if that directory has no `.md` files, and can append a short pointer to this skill to `CLAUDE.md` / `AGENTS.md` (a file that already has a `## yat (issue tracker)` section is skipped and listed under `skipped_agent_files` in `--json`). Run it only when asked.
 - `yat skill install` / `yat skill uninstall` write to the agent's config directory. Do not run them unasked.
 
 ## Workflow
@@ -20,7 +20,7 @@ yat is a CLI issue tracker. Items (stories, tasks, spikes) are Markdown files wi
 5. `yat complete <id>` — mark it done. Read the "Now unblocked" part of the output.
 6. Repeat from step 2.
 
-Let `yat next` choose rather than picking items yourself. It respects priority (Critical > High > Medium > Low) and dependency order. An item is ready only when every item in its `dependencies` is done; `yat start` refuses a blocked item with `cannot start <id>: blocked by <ids>`.
+Let `yat next` choose rather than picking items yourself. It puts items in the active phase first, then goes by priority (Critical > High > Medium > Low), and respects dependency order. An item is ready only when every item in its `dependencies` is done; `yat start` refuses a blocked item with `cannot start <id>: blocked by <ids>`.
 
 ## Commands
 
@@ -45,7 +45,7 @@ Global flags: `--dir <path>` (or `$YAT_DIR`) points at the items directory and o
 Always pass `--json` when you parse output. The shapes you will use most:
 
 - `yat status --json` — `{"total_items", "total_points", "by_type", "by_status", "active_phase", "by_phase", "ready_now": [ids], "deepest_layer", "deepest_items"}`.
-- `yat next --json` — `{"id", "title", "priority", "type", "points", "phase", "file_path", "body"}`, or `null` when nothing is ready.
+- `yat next --json` — `{"id", "title", "priority", "type", "points", "phase", "file_path", "extra", "body"}`, or `null` when nothing is ready. `extra` holds the item's other frontmatter fields and appears only when it has some.
 - `yat ready --json` — `[{"id", "priority", "type", "status", "title"}]`.
 - `yat --json` (dashboard) — `{"project_found", "dir", "counts", "in_progress": [...], "in_progress_more", "ready": [...], "ready_more", "phase"}`; both lists hold at most five items, and `*_more` counts the rest.
 - `yat show <id> --json` — the item, including `dependencies`, `status` and `body`.
@@ -55,7 +55,7 @@ Always pass `--json` when you parse output. The shapes you will use most:
 - `yat graph --json` — `{"layers": [[ids]], "edges": [{"from", "to"}]}`.
 - `yat init --json` — `{"config_file", "dir", "created", "sample_item", "agent_files", "skipped_agent_files"}`; the last three appear only when set. Its questions and plan go to stderr, so stdout holds only this object; if the plan is declined, stdout is empty.
 
-Errors are not JSON: they print `error: <message>` to stderr and exit 1, with or without `--json`. Branch on the exit status.
+Errors are not JSON: they print `error: <message>` to stderr and exit 1, with or without `--json`. A usage error (an unknown command or flag, a missing argument) prints `yat: error: <message>` to stderr and the usage text to stdout, and exits 80. Branch on the exit status.
 
 A `.md` file or subfolder yat cannot read, or a file whose frontmatter is not a YAML mapping or has no closing `---` line, is skipped with `warning: skipping <path>: <reason>` on stderr. The command still runs and stdout (including `--json`) is unaffected.
 

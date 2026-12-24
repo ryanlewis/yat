@@ -31,38 +31,52 @@ internal/
     parse.go         Frontmatter extraction and field validation
     load.go          Recursive directory walk, bulk loading
     mutate.go        In-place status updates (rewrites frontmatter, preserves body)
+    create.go        New item files, never replacing an existing one
+    lock.go          Items directory lock for commands that write (lock_unix.go, lock_other.go)
+    owner_unix.go    Keeps a rewritten file's owner and group (owner_other.go: no-op)
   graph/             Dependency graph (Kahn's algorithm for topological layers)
     graph.go         Build, Ready, ReadyAll, Blocked, WaitingOn, UnblockedBy, cycle detection
   config/            Project config file loading (.yat.yaml / .yat.local.yaml)
     config.go        Load with directory traversal, tilde expansion
   skill/             Bundled agent skill (embedded SKILL.md) and per-agent install adapters
     skill.go         Name/Description constants, Render, registry, Install/Uninstall/Exists
+    claude.go        One adapter per agent (also codex.go, pi.go)
     SKILL.md         Skill body, go:embed-ed; also what `yat agents` prints
   tools/crap/        `make crap` helper: joins gocyclo and cover -func output, ranks by CRAP
-  cmd/               One file per command, all implement Run(*RunContext) error
-    context.go       RunContext: loads items, builds graph, shared by all commands
+  cmd/               One file per command; Run(*RunContext) error, except init, agents and skill (see below)
+    context.go       RunContext: loads items, builds graph, shared by the other commands
+    style.go         Terminal colors, column padding, Markdown rendering
 ```
 
-**Data flow:** `main.go` → `cmd.NewRunContext(dir)` → `item.LoadAll(dir)` → `graph.Build(items)` → command `.Run(rc)`.
+**Data flow:** `main.go` → `config.LoadWithFallback(dir)` → `cmd.NewRunContext` (`cmd.NewLockedRunContext` for `add`, `start` and `complete`) → `item.LoadAllWithOptions` → `graph.Build` → command `.Run(rc)`.
 
 `init`, `agents` and `skill` are special-cased in `main.go` — they run before config loading and bypass `RunContext` entirely.
 
-Every command supports text and `--json` output modes. Text goes through `tabwriter`; JSON through `encoding/json`.
+Every command supports text and `--json` output modes. Text columns are padded by display width (`padWidth` in `style.go`); JSON goes through `encoding/json`.
 
 ## Project Config (`.yat.yaml`)
 
-yat looks for a project config file to set defaults (e.g. the items directory). On startup, if `--dir` is not passed, it searches from the current directory up to the filesystem root for the first match in this priority order:
+yat looks for a project config file to set defaults (e.g. the items directory). On startup it searches from the current directory up to the filesystem root for the first match in this priority order:
 
 1. `.yat.local.yaml` — per-machine overrides (gitignore this)
 2. `.yat.local.yml`
 3. `.yat.yaml` — shared project config (commit this)
 4. `.yat.yml`
 
+If `--dir` or that file's `dir` sets the items directory, it then searches the same way from there and fills in any setting the first file leaves out. `readonly: true` in either file applies. `--dir` overrides only `dir`; the other settings still apply.
+
 The config file is YAML with these fields:
 
 ```yaml
 dir: path/to/items   # equivalent to --dir; supports ~ for home directory
-readonly: true       # prevents yat start/complete from modifying item files
+readonly: true       # prevents yat add/start/complete from writing item files
+statuses:            # replaces the default values of each group it sets
+  done: [done]
+  active: [in-progress]
+  initial: [todo]
+phases: [a, b]       # phase order; alphabetical when not set
+field_aliases:       # field name: the key item files use for it
+  status: state
 ```
 
 Resolution order for the items directory: `--dir` flag / `YAT_DIR` env → config file `dir` → default `spec`.

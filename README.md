@@ -24,7 +24,7 @@ Initialize a project:
 yat init
 ```
 
-This creates a `.yat.yaml` config and a sample item in your items directory (default `spec/`). The interactive prompt offers tab completion for choosing a directory.
+This creates a `.yat.yaml` config and, if your items directory (default `spec/`) has no `.md` files yet, a sample item in it. The interactive prompt offers tab completion for choosing a directory.
 
 Items are loaded recursively, so you can organize them into subdirectories:
 
@@ -70,6 +70,7 @@ You can write items by hand or create them with `yat add` (see [Adding items](#a
 Then use `yat` to track progress:
 
 ```sh
+yat                  # in-progress and ready items at a glance
 yat status           # overview of all items
 yat list             # all items grouped by status
 yat ready            # items with all dependencies met
@@ -95,7 +96,7 @@ yat add "Write integration tests" --type Task --priority High --dep TK-001
 - **ID**: the next number for the prefix that existing items of the same `--type` use, keeping their zero-padding (`TK-007` after `TK-006`). `--prefix BG-` numbers from another prefix (`BG-001` if none exist yet). `--id` sets the id exactly; an id that already exists is an error. If no prefix can be inferred, pass `--prefix` or `--id`.
 - **Location**: `<ID>-<slug>.md`, where the slug is the title in lowercase, its words joined with hyphens. The file goes in the folder where most items of that type live, or the items directory root if there are none. An existing file is never overwritten.
 - **Fields**: `--type` (written in the casing existing items use, so `task` becomes `Task`), `--priority`, `--points`, `--dep` (repeatable), `--phase`, and `--status` (default: the first `initial` status, `todo` unless configured). Keys follow `field_aliases`.
-- **Body**: `--body "..."`, or piped in (`cat notes.md | yat add "Title"`). Otherwise the body is empty. When `--body` is given, even as `--body ""`, stdin is not read.
+- **Body**: `--body "..."`, piped in (`cat notes.md | yat add "Title"`), or redirected from a file (`yat add "Title" < notes.md`). Otherwise the body is empty. When `--body` is given, even as `--body ""`, stdin is not read.
 
 `yat add` is refused when the project is `readonly`.
 
@@ -120,7 +121,7 @@ Still blocked (partial deps resolved):
 |----------------|---------------------------------------------|
 | `id`           | Unique identifier (e.g. `ST-001`, `TK-002`) |
 | `title`        | Short description                           |
-| `type`         | `Story`, `Task`, or `Spike`                 |
+| `type`         | `Story`, `Task`, `Spike`, or any other label |
 | `priority`     | `Critical`, `High`, `Medium`, or `Low`      |
 | `points`       | Effort estimate (integer)                   |
 | `dependencies` | List of IDs this item depends on            |
@@ -129,7 +130,7 @@ Still blocked (partial deps resolved):
 
 ## Mixing items with other markdown
 
-yat scans all `.md` files in the items directory. Files without frontmatter or without an `id` field are silently skipped, so plain markdown notes can coexist alongside items. A file that opens frontmatter with a `---` line but has no closing `---` line is skipped with a warning. The closing line may have trailing spaces or tabs.
+yat scans all `.md` files in the items directory. Files without frontmatter or without an `id` field are silently skipped, so plain markdown notes can coexist alongside items. A file that yat cannot read, whose frontmatter is not a YAML mapping, or that opens frontmatter with a `---` line but has no closing `---` line, is skipped with a warning. The closing line may have trailing spaces or tabs.
 
 To explicitly tell yat to skip a file that has frontmatter, add a `yat` directive:
 
@@ -171,12 +172,14 @@ Instead of passing `--dir` every time, create a `.yat.yaml` (or `.yat.yml`) in y
 
 ```yaml
 dir: issues
-readonly: true  # prevent start/complete from modifying files (useful for CI, shared boards, or AI agents that shouldn't mutate)
+readonly: true  # prevent add/start/complete from writing item files (useful for CI, shared boards, or AI agents that shouldn't mutate)
 ```
 
 yat searches from the current directory upward, so the config works from any subdirectory. The `dir` field supports `~` for the home directory.
 
-For per-machine overrides that shouldn't be committed, use `.yat.local.yaml` (or `.yat.local.yml`) — these take priority over the shared config.
+For per-machine overrides that shouldn't be committed, use `.yat.local.yaml` (or `.yat.local.yml`) — these take priority over the shared config. yat reads only the first config file it finds in a folder, so a local file replaces the shared one next to it instead of adding to it.
+
+When `--dir` or `dir` sets the items directory, yat also looks for a config file in that directory and the folders above it, and takes from it any setting the first one leaves out. `readonly: true` in either one applies.
 
 **Resolution order:** `--dir` / `YAT_DIR` → `.yat.local.yaml` → `.yat.local.yml` → `.yat.yaml` → `.yat.yml` → `spec`
 
@@ -199,7 +202,7 @@ statuses:
   initial: [idea, ready]
 ```
 
-The first entry in each group is the default for transitions (`yat start` uses the first `active` status, `yat complete` uses the first `done` status).
+The first entry in each group is the default for transitions (`yat start` uses the first `active` status, `yat complete` uses the first `done` status). New items, and items with no status, get the first `initial` status.
 
 A group you omit or leave empty keeps its default values, minus any you used in another group.
 
@@ -216,6 +219,18 @@ field_aliases:
 This tells yat to read the `state` field as `status` and `severity` as `priority`.
 
 An alias may be another field's name: a key that is an alias is always read as the field it stands for (`priority: status` reads `status` as the priority). When a file has both a field's own key and its alias, the field's own key is read.
+
+### Phases
+
+The active phase is the first phase that still has items to finish. `yat ready` and `yat next` put items in the active phase first, then items with no phase, then items in other phases. Within each of these they go by priority.
+
+Phases are in alphabetical order unless you set the order:
+
+```yaml
+phases: [design, build, launch]
+```
+
+With `phases` set, a phase that is not in the list is never the active one.
 
 ## JSON output
 
@@ -249,10 +264,10 @@ For an agent yat has no adapter for, `yat skill show` prints the rendered `SKILL
 ```sh
 make test      # run tests with race detection
 make lint      # golangci-lint
-make coverage  # open HTML coverage report
+make coverage  # write an HTML coverage report to coverage.html
 make crap      # top 20 functions by CRAP score (CRAP_TOP=N for more)
 ```
 
-## Licence
+## License
 
 MIT
