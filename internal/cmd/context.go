@@ -234,8 +234,18 @@ func jsonValue(v any) any {
 		return extraJSON(v)
 	case map[any]any:
 		out := make(map[any]any, len(v))
+		names := make(map[string]bool, len(v))
+
 		for k, e := range v {
-			out[jsonKey(k)] = jsonValue(e)
+			key := jsonKey(k)
+			names[fmt.Sprint(key)] = true
+			out[key] = jsonValue(e)
+		}
+
+		// Two keys with one name could lose a value, so leave the mapping as it
+		// is: encoding/json refuses it if it holds a key that needs converting.
+		if len(names) < len(v) {
+			return v
 		}
 
 		return out

@@ -77,7 +77,7 @@ func TestExtraJSON_KeysThatShareAName(t *testing.T) {
 		`{~: a, "null": b}`,
 		`{True: a, "true": b}`,
 		`{.nan: a, .NaN: b}`,
-		`{.inf: a, ".inf": b}`,
+		`{.Inf: a, ".inf": b}`,
 		`{1: a, 1.0: b}`,
 		`[{a: {1: a, 1.0: b}}]`,
 	} {
