@@ -59,16 +59,9 @@ func SetStatusWithOptions(path string, newStatus Status, opts MutateOptions) err
 
 	fm := data[fmStart:fmEnd]
 
-	updatedFM, fieldName, err := rewriteStatus(fm, fieldName, opts.Alias, newStatus, path)
+	updatedFM, err := rewriteStatus(fm, fieldName, opts.Alias, newStatus, path)
 	if err != nil {
 		return err
-	}
-
-	// The rewrite works on lines, so check the YAML still reads back as intended
-	// rather than writing a file that no longer loads.
-	if !fieldHolds(updatedFM, fieldName, newStatus) {
-		return fmt.Errorf("cannot update %s in %s: its value is not a one-line scalar; edit it by hand",
-			fieldName, path)
 	}
 
 	// Everything outside the frontmatter (BOM, delimiters, line endings, body) is
@@ -116,12 +109,9 @@ func readItemFile(path string) (target string, data []byte, err error) {
 	return target, data, nil
 }
 
-// rewriteStatus returns fm with the status set to newStatus, and the key the
-// status is stored under: fieldName when present, as parse reads it first, else
-// alias.
-func rewriteStatus(fm []byte, fieldName, alias string, newStatus Status, path string) (
-	updated []byte, key string, err error,
-) {
+// rewriteStatus returns fm with the status set to newStatus under the key it is
+// stored under: fieldName when present, as parse reads it first, else alias.
+func rewriteStatus(fm []byte, fieldName, alias string, newStatus Status, path string) ([]byte, error) {
 	keys := []string{fieldName}
 	if alias != "" && alias != fieldName {
 		keys = append(keys, alias)
@@ -129,29 +119,29 @@ func rewriteStatus(fm []byte, fieldName, alias string, newStatus Status, path st
 
 	// Without the parsed keys there is no telling the status key's line from a
 	// line inside another key's quoted value.
-	pairs := topLevelPairs(fm)
-	if pairs == nil {
-		return nil, "", fmt.Errorf("cannot update %s in %s: frontmatter is not a valid YAML mapping", fieldName, path)
+	mapping := topLevelMapping(fm)
+	if mapping == nil {
+		return nil, fmt.Errorf("cannot update %s in %s: frontmatter is not a valid YAML mapping", fieldName, path)
 	}
 
-	offsets := keyOffsets(fm, pairs)
+	offsets := keyOffsets(fm, mapping.Content)
 
-	for _, key = range keys {
-		out, found, err := rewriteKey(fm, pairs, offsets, key, newStatus, path)
+	for _, key := range keys {
+		out, found, err := rewriteKey(fm, mapping, offsets, key, newStatus, path)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 
 		if found {
-			return out, key, nil
+			return out, nil
 		}
 	}
 
 	if len(keys) == 1 {
-		return nil, "", fmt.Errorf("no %s field found in frontmatter of %s", fieldName, path)
+		return nil, fmt.Errorf("no %s field found in frontmatter of %s", fieldName, path)
 	}
 
-	return nil, "", fmt.Errorf("no %s or %s field found in frontmatter of %s", fieldName, alias, path)
+	return nil, fmt.Errorf("no %s or %s field found in frontmatter of %s", fieldName, alias, path)
 }
 
 // keyOffsets returns the byte offset in fm of each key in pairs, in turn, or
@@ -183,11 +173,15 @@ func keyOffsets(fm []byte, pairs []*yaml.Node) []int {
 }
 
 // rewriteKey returns fm with the status stored under key set to newStatus, and
-// reports whether fm has that key at all. offsets holds the offset of each key
-// in pairs, as keyOffsets returns them.
-func rewriteKey(fm []byte, pairs []*yaml.Node, offsets []int, key string, newStatus Status, path string) (
+// reports whether fm has that key at all. mapping is the mapping fm holds, and
+// offsets holds the offset of each of its keys, as keyOffsets returns them.
+//
+// Both ways to rewrite the status work on text, so what they return is used only
+// if it reads back with the new status and nothing else changed.
+func rewriteKey(fm []byte, mapping *yaml.Node, offsets []int, key string, newStatus Status, path string) (
 	updated []byte, found bool, err error,
 ) {
+	pairs := mapping.Content
 	re := statusFieldRe(key)
 	var matches [][]int
 
@@ -203,19 +197,27 @@ func rewriteKey(fm []byte, pairs []*yaml.Node, offsets []int, key string, newSta
 		}
 	}
 
-	if len(matches) > 0 {
-		return replaceMatches(fm, matches, newStatus), true, nil
-	}
-
 	if first < 0 {
 		return nil, false, nil
+	}
+
+	if len(matches) > 0 {
+		if out := replaceMatches(fm, matches, newStatus); onlyStatusChanged(pairs, out, key, newStatus) {
+			return out, true, nil
+		}
+
+		if mapping.Style&yaml.FlowStyle == 0 {
+			return nil, true, fmt.Errorf("cannot update %s in %s: its value is not a one-line scalar; edit it by hand",
+				key, path)
+		}
 	}
 
 	// A key the line pattern misses, such as "st\x61tus" or "? status", still
 	// loads, so find its value through the parsed YAML. An alias key (*s) is
 	// refused: its text is not the key it reads as.
 	if pairs[first].Kind == yaml.ScalarNode {
-		if out, ok := replaceNodeValue(fm, pairs[first+1], newStatus); ok {
+		out, ok := replaceNodeValue(fm, pairs[first+1], newStatus)
+		if ok && onlyStatusChanged(pairs, out, key, newStatus) {
 			return out, true, nil
 		}
 	}
@@ -258,12 +260,21 @@ func replaceMatches(fm []byte, matches [][]int, newStatus Status) []byte {
 // topLevelPairs returns the keys and values of the mapping fm holds, in turn, or
 // nil when fm is not a YAML mapping.
 func topLevelPairs(fm []byte) []*yaml.Node {
+	if mapping := topLevelMapping(fm); mapping != nil {
+		return mapping.Content
+	}
+
+	return nil
+}
+
+// topLevelMapping returns the mapping fm holds, or nil when it is not one.
+func topLevelMapping(fm []byte) *yaml.Node {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(fm, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+	if err := yaml.Unmarshal(fm, &doc); err != nil || !isMapping(&doc) {
 		return nil
 	}
 
-	return doc.Content[0].Content
+	return doc.Content[0]
 }
 
 // replaceNodeValue returns fm with the scalar value, found by its line and
@@ -611,30 +622,63 @@ func replaceStatusValue(m []byte, keyEnd int, newStatus Status) []byte {
 	return append(out, nextTail...)
 }
 
-// fieldHolds reports whether fm parses as a YAML mapping whose fieldName key
-// holds exactly the scalar want.
-func fieldHolds(fm []byte, fieldName string, want Status) bool {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(fm, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+// onlyStatusChanged reports whether fm reads as the keys and values in before,
+// in the same order, with the scalar want as the value of key.
+func onlyStatusChanged(before []*yaml.Node, fm []byte, key string, want Status) bool {
+	after := topLevelPairs(fm)
+	if len(after) != len(before) {
 		return false
 	}
 
-	found := false
-	pairs := doc.Content[0].Content
+	same := nodeComparer{}
 
-	for i := 0; i+1 < len(pairs); i += 2 {
-		if keyName(pairs[i]) != fieldName {
-			continue
-		}
+	for i := 0; i+1 < len(after); i += 2 {
+		value := after[i+1]
 
-		if v := pairs[i+1]; v.Kind != yaml.ScalarNode || v.Value != string(want) {
+		if !same.equal(before[i], after[i]) {
 			return false
 		}
 
-		found = true
+		if keyName(after[i]) != key {
+			if !same.equal(before[i+1], value) {
+				return false
+			}
+		} else if value.Kind != yaml.ScalarNode || value.Value != string(want) {
+			return false
+		}
 	}
 
-	return found
+	return true
+}
+
+// nodeComparer compares YAML nodes by what they read as, following aliases. It
+// holds the pairs it has started on, so an alias inside its own anchor ends.
+type nodeComparer map[[2]*yaml.Node]bool
+
+// equal reports whether a and b read the same, wherever they are in the file.
+func (c nodeComparer) equal(a, b *yaml.Node) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	pair := [2]*yaml.Node{a, b}
+	if c[pair] {
+		return true
+	}
+
+	c[pair] = true
+
+	if a.Kind != b.Kind || a.Tag != b.Tag || a.Value != b.Value || len(a.Content) != len(b.Content) {
+		return false
+	}
+
+	for i := range a.Content {
+		if !c.equal(a.Content[i], b.Content[i]) {
+			return false
+		}
+	}
+
+	return c.equal(a.Alias, b.Alias)
 }
 
 // splitScalar splits the text after a YAML key's colon into the scalar value
