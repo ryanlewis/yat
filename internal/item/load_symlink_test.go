@@ -62,6 +62,23 @@ func TestLoadAll_SymlinkedRootWithTrailingSeparator(t *testing.T) {
 	}
 }
 
+func TestWalkRoot(t *testing.T) {
+	sep := string(filepath.Separator)
+
+	tests := []struct{ dir, want string }{
+		{"", ""}, // not the filesystem root
+		{".", "." + sep},
+		{"a", "a" + sep},
+		{"a" + sep, "a" + sep},
+	}
+
+	for _, tt := range tests {
+		if got := walkRoot(tt.dir); got != tt.want {
+			t.Errorf("walkRoot(%q) = %q, want %q", tt.dir, got, tt.want)
+		}
+	}
+}
+
 func TestLoadAll_SymlinkedRootUnreadableSubdirIsSkipped(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read any directory")

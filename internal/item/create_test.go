@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -161,6 +162,23 @@ func TestWriteNew_WriteError(t *testing.T) {
 	// A failed write stops before the chmod.
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600 left alone", info.Mode().Perm())
+	}
+}
+
+func TestWriteNew_SyncError(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("relies on Linux pipes taking chmod but not fsync")
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+
+	if err := writeNew(w, []byte("one"), 0o600); err == nil || !strings.HasPrefix(err.Error(), "sync ") {
+		t.Errorf("err = %v, want a sync error", err)
 	}
 }
 
