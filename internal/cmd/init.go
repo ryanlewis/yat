@@ -15,6 +15,7 @@ import (
 	"github.com/ergochat/readline"
 	"github.com/ryanlewis/yat/internal/config"
 	"golang.org/x/term"
+	"gopkg.in/yaml.v3"
 )
 
 // InitCmd initializes a new yat project in the current directory.
@@ -341,14 +342,17 @@ func executePlan(p initPlan) error {
 		}
 	}
 
-	configContent := fmt.Sprintf("dir: %s\n", p.dir)
+	configContent, err := renderConfig(p.dir)
+	if err != nil {
+		return fmt.Errorf("encoding %s: %w", config.DefaultConfigFile, err)
+	}
 
 	f, err := os.OpenFile(config.DefaultConfigFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, initFilePermissions)
 	if err != nil {
 		return fmt.Errorf("writing %s: %w", config.DefaultConfigFile, err)
 	}
 
-	_, writeErr := f.WriteString(configContent)
+	_, writeErr := f.Write(configContent)
 	if closeErr := f.Close(); writeErr == nil {
 		writeErr = closeErr
 	}
@@ -364,6 +368,21 @@ func executePlan(p initPlan) error {
 	}
 
 	return nil
+}
+
+// renderConfig returns the config file content that sets dir, quoted only when
+// YAML needs it.
+func renderConfig(dir string) ([]byte, error) {
+	var node yaml.Node
+	node.SetString(dir)
+
+	// SetString picks a literal block for a value with a newline, and yaml.v3
+	// drops a leading newline when it writes one.
+	if node.Style == yaml.LiteralStyle {
+		node.Style = yaml.DoubleQuotedStyle
+	}
+
+	return yaml.Marshal(map[string]*yaml.Node{"dir": &node})
 }
 
 func appendAgentInstructions(path string) error {
