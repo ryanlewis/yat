@@ -69,7 +69,7 @@ func setStatusKey(items []*item.Item, key string) {
 	}
 }
 
-func writeItemFile(t *testing.T, dir, filename, content string) string {
+func writeItemFile(t testing.TB, dir, filename, content string) string {
 	t.Helper()
 
 	path := filepath.Join(dir, filename)
