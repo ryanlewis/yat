@@ -29,9 +29,6 @@ const (
 		"finding ready items, starting and completing them, and reading the dependency graph."
 )
 
-// Body returns the neutral skill source body (no frontmatter).
-func Body() string { return body }
-
 // Render returns a self-contained SKILL.md: shared frontmatter + body.
 func Render() string {
 	return fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s", Name, Description, body)

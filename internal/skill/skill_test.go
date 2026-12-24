@@ -22,8 +22,8 @@ var coreCommands = []string{
 }
 
 func TestBodyNonEmpty(t *testing.T) {
-	if strings.TrimSpace(Body()) == "" {
-		t.Fatal("Body() is empty")
+	if strings.TrimSpace(body) == "" {
+		t.Fatal("body is empty")
 	}
 }
 
@@ -35,7 +35,7 @@ func TestRenderIsSelfContained(t *testing.T) {
 	if !strings.Contains(out, "description: "+Description) {
 		t.Error("Render missing shared description")
 	}
-	if !strings.Contains(out, Body()) {
+	if !strings.Contains(out, body) {
 		t.Error("Render missing body")
 	}
 }

@@ -639,7 +639,7 @@ func TestLoadWithFallback_EmptyFallback(t *testing.T) {
 	}
 
 	// Should get defaults when no config found anywhere.
-	if cfg.Statuses.IsEmpty() {
+	if len(cfg.Statuses.AllValid()) == 0 {
 		t.Error("expected default statuses to be populated")
 	}
 }
