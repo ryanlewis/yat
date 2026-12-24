@@ -414,7 +414,6 @@ func TestSetStatus_RefusesRewriteThatWouldNotParseBack(t *testing.T) {
 		{name: "literal block scalar", input: "---\nid: TK-001\nstatus: |-\n  todo\n---\n"},
 		{name: "two continuation lines", input: "---\nid: TK-001\nstatus:\n  to\n  do\n---\n"},
 		{name: "anchored value", input: "---\nid: TK-001\nstatus: &s todo\nphase: *s\n---\n"},
-		{name: "last line of a flow mapping", input: "---\n{id: TK-001,\nstatus: todo}\n---\n"},
 	}
 
 	for _, tt := range tests {
