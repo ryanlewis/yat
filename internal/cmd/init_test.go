@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryanlewis/yat/internal/config"
 )
 
 // chdirTemp changes into a temp directory and restores the original on cleanup.
@@ -92,6 +94,65 @@ func TestInitCmd_WithArg(t *testing.T) {
 	samplePath := filepath.Join(dir, "myitems", "example.md")
 	if _, err := os.Stat(samplePath); os.IsNotExist(err) {
 		t.Error("expected sample item to be created")
+	}
+}
+
+// The directory init writes to .yat.yaml must load back as the one it was given.
+func TestInitCmd_DirRoundTrip(t *testing.T) {
+	longPath := strings.Repeat("long name/", 20) + "items"
+
+	tests := map[string]struct {
+		dir  string
+		want string // exact config content, checked when set
+	}{
+		"plain":           {"items", "dir: items\n"},
+		"nested":          {"docs/items", "dir: docs/items\n"},
+		"inner space":     {"my items", "dir: my items\n"},
+		"non-ASCII":       {"élan-日本", "dir: élan-日本\n"},
+		"tilde name":      {"~x", "dir: ~x\n"},
+		"long path":       {longPath, "dir: " + longPath + "\n"},
+		"comment":         {"my #items", ""},
+		"mapping":         {"a: b", ""},
+		"alias":           {"*x", ""},
+		"reserved":        {"@x", ""},
+		"null":            {"null", ""},
+		"bool":            {"true", ""},
+		"number":          {"123", ""},
+		"quotes":          {`"q"`, ""},
+		"leading space":   {" items", ""},
+		"trailing space":  {"items ", ""},
+		"tab":             {"a\tb", ""},
+		"newline":         {"a\nb", ""},
+		"leading newline": {"\nitems", ""},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			chdirTemp(t)
+
+			var buf bytes.Buffer
+
+			cmd := &InitCmd{Dir: tc.dir}
+			if err := cmd.Run(false, &buf, &buf, strings.NewReader("y\n")); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+
+			data, err := os.ReadFile(config.DefaultConfigFile)
+			if err != nil {
+				t.Fatalf("reading config: %v", err)
+			}
+			if tc.want != "" && string(data) != tc.want {
+				t.Errorf("config = %q, want %q", data, tc.want)
+			}
+
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatalf("Load: %v\nconfig: %q", err, data)
+			}
+			if cfg.Dir != tc.dir {
+				t.Errorf("loaded dir = %q, want %q\nconfig: %q", cfg.Dir, tc.dir, data)
+			}
+		})
 	}
 }
 
