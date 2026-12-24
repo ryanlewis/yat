@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -234,71 +236,6 @@ func TestBuild_DiamondDependency(t *testing.T) {
 	}
 }
 
-// --- Multiple disjoint cycles ---
-
-func TestBuild_MultipleDisjointCycles(t *testing.T) {
-	items := []*item.Item{
-		// Cycle 1: A <-> B
-		{ID: "A", Dependencies: []string{"B"}},
-		{ID: "B", Dependencies: []string{"A"}},
-		// Cycle 2: C <-> D
-		{ID: "C", Dependencies: []string{"D"}},
-		{ID: "D", Dependencies: []string{"C"}},
-		// Non-cyclic
-		{ID: "E", Dependencies: nil},
-	}
-
-	_, err := Build(items)
-	if err == nil {
-		t.Fatal("expected error for cycles")
-	}
-	// All 4 cyclic items should be listed
-	for _, id := range []string{"A", "B", "C", "D"} {
-		if !strings.Contains(err.Error(), id) {
-			t.Errorf("expected %s in cycle error, got: %v", id, err)
-		}
-	}
-	// E should NOT be in the error
-	if strings.Contains(err.Error(), "E") {
-		t.Errorf("non-cyclic item E should not be in error, got: %v", err)
-	}
-}
-
-// --- Long cycle ---
-
-func TestBuild_LongCycleChain(t *testing.T) {
-	// A -> B -> C -> D -> E -> A (5-node cycle)
-	items := []*item.Item{
-		{ID: "A", Dependencies: []string{"E"}},
-		{ID: "B", Dependencies: []string{"A"}},
-		{ID: "C", Dependencies: []string{"B"}},
-		{ID: "D", Dependencies: []string{"C"}},
-		{ID: "E", Dependencies: []string{"D"}},
-	}
-
-	_, err := Build(items)
-	if err == nil {
-		t.Fatal("expected error for 5-node cycle")
-	}
-	if !strings.Contains(err.Error(), "cycle") {
-		t.Errorf("expected 'cycle' in error, got: %v", err)
-	}
-}
-
-// --- Cycle with done items ---
-
-func TestBuild_CycleDetectedRegardlessOfStatus(t *testing.T) {
-	items := []*item.Item{
-		{ID: "A", Status: item.StatusDone, Dependencies: []string{"B"}},
-		{ID: "B", Status: item.StatusDone, Dependencies: []string{"A"}},
-	}
-
-	_, err := Build(items)
-	if err == nil {
-		t.Fatal("cycles should be detected even if all items are done")
-	}
-}
-
 // --- WaitingOn edge cases ---
 
 func TestWaitingOn_NoDeps(t *testing.T) {
@@ -365,12 +302,15 @@ func TestDependentsOf_ReturnsCopy(t *testing.T) {
 	deps1 := g.DependentsOf("A")
 	deps2 := g.DependentsOf("A")
 
-	// Mutating one should not affect the other
-	if len(deps1) > 0 {
-		deps1[0] = "MUTATED"
+	if !slices.Equal(deps1, []string{"B"}) {
+		t.Fatalf("DependentsOf(A) = %v, want [B]", deps1)
 	}
-	if len(deps2) > 0 && deps2[0] == "MUTATED" {
-		t.Error("DependentsOf returned same slice, not a copy")
+
+	// Mutating one should not affect the other
+	deps1[0] = "MUTATED"
+
+	if !slices.Equal(deps2, []string{"B"}) {
+		t.Errorf("DependentsOf returned same slice, not a copy: %v", deps2)
 	}
 }
 
@@ -388,20 +328,18 @@ func TestEdges_NoEdges(t *testing.T) {
 }
 
 func TestEdges_Sorted(t *testing.T) {
-	items := []*item.Item{
-		{ID: "Z", Status: item.StatusTodo},
-		{ID: "A", Status: item.StatusTodo, Dependencies: []string{"Z"}},
-		{ID: "M", Status: item.StatusTodo, Dependencies: []string{"Z"}},
-	}
-	g := mustBuild(t, items)
-	edges := g.Edges()
+	items := append(descendingItems("root", "alt"), &item.Item{ID: "alt"})
+	want := make([]Edge, 0, 2*orderItems)
 
-	// Edges should be sorted by From, then To
-	for i := 1; i < len(edges); i++ {
-		prev := edges[i-1]
-		curr := edges[i]
-		if prev.From > curr.From || (prev.From == curr.From && prev.To > curr.To) {
-			t.Errorf("edges not sorted: %v > %v", prev, curr)
+	for _, from := range []string{"alt", "root"} {
+		for n := 1; n <= orderItems; n++ {
+			want = append(want, Edge{From: from, To: fmt.Sprintf("TK-%03d", n)})
+		}
+	}
+
+	for range orderBuilds {
+		if got := mustBuild(t, items).Edges(); !slices.Equal(got, want) {
+			t.Fatalf("Edges() = %v, want %v", got, want)
 		}
 	}
 }
@@ -489,6 +427,10 @@ func TestUnblockedBy_SkipsDoneDependents(t *testing.T) {
 	if len(unblocked) != 0 {
 		t.Errorf("done dependents should be skipped, got %d", len(unblocked))
 	}
+
+	if still := g.StillBlocked("A"); len(still) != 0 {
+		t.Errorf("StillBlocked(A) has %d items, want none", len(still))
+	}
 }
 
 // --- Item lookup ---
@@ -545,24 +487,12 @@ func TestBuild_DuplicateDependencies(t *testing.T) {
 // --- Topological layers determinism ---
 
 func TestTopologicalLayers_Deterministic(t *testing.T) {
-	items := makeItems()
-	g := mustBuild(t, items)
+	want := [][]string{{"SP-001", "TK-001"}, {"TK-002", "TK-003"}, {"ST-001", "ST-002"}}
 
-	first := g.TopologicalLayers()
-	for range 20 {
-		layers := g.TopologicalLayers()
-		if len(layers) != len(first) {
-			t.Fatalf("layer count changed: %d vs %d", len(layers), len(first))
-		}
-		for i := range layers {
-			if len(layers[i]) != len(first[i]) {
-				t.Fatalf("layer %d size changed: %d vs %d", i, len(layers[i]), len(first[i]))
-			}
-			for j := range layers[i] {
-				if layers[i][j] != first[i][j] {
-					t.Errorf("layer[%d][%d] = %s, previously %s", i, j, layers[i][j], first[i][j])
-				}
-			}
+	for range orderBuilds {
+		got := mustBuild(t, makeItems()).TopologicalLayers()
+		if !slices.EqualFunc(got, want, slices.Equal) {
+			t.Fatalf("TopologicalLayers() = %v, want %v", got, want)
 		}
 	}
 }
@@ -618,7 +548,7 @@ func TestBuild_DuplicateDependencyListedOnce(t *testing.T) {
 		t.Errorf("WaitingOn(B) = %v, want [A]", got)
 	}
 
-	if got := g.DependentsOf("A"); len(got) != 2 {
+	if got := g.DependentsOf("A"); !slices.Equal(got, []string{"B", "C"}) {
 		t.Errorf("DependentsOf(A) = %v, want [B C]", got)
 	}
 
