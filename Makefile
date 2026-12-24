@@ -10,7 +10,7 @@ E2E_COVER_DIR=.cover-e2e
 CRAP_TOP=20
 
 build:
-	go build -o $(BINARY_NAME) .
+	go build -ldflags="-s -w" -o $(BINARY_NAME) .
 
 # The e2e tests run the real binary, so main.go is only covered through it.
 # -count=1: TestMain reads YAT_E2E_COVERDIR before go test starts tracking
